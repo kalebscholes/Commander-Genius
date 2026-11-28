@@ -1,0 +1,185 @@
+<script lang="ts">
+	import type { RaceStore } from '../net/raceStore.svelte';
+	import { EPISODE_META, formatLevelName, formatRaceClock } from '../theme/ega';
+
+	interface Props {
+		store: RaceStore;
+	}
+
+	let { store }: Props = $props();
+</script>
+
+{#if !store.practiceMode && store.peerNotifications.length > 0}
+	<div class="notif-stack" aria-live="polite" aria-atomic="false">
+		{#each store.peerNotifications as item (item.id)}
+			<div
+				class="notif-card"
+				class:notif-card--episode={item.kind === 'episode'}
+				class:notif-card--exiting={item.exiting}
+				style="--peer-color: {item.colorHex};"
+			>
+				<div class="notif-accent"></div>
+				<div class="notif-body">
+					<div class="notif-top">
+						<svg
+							class="ghost-icon"
+							width="12"
+							height="12"
+							viewBox="0 0 12 12"
+							shape-rendering="crispEdges"
+							aria-hidden="true"
+						>
+							<path
+								d="M3 1h6v1h1v1h1v7h-1v-1h-1v1h-2v-1h-2v1h-2v-1h-1v1h-1v-7h1v-1h1z"
+								fill={item.colorHex}
+							/>
+							<rect x="3" y="4" width="2" height="2" fill="#000000" />
+							<rect x="7" y="4" width="2" height="2" fill="#000000" />
+						</svg>
+						<span class="peer-name">{item.playerName}</span>
+						{#if item.kind === 'episode'}
+							<span class="action-tag action-tag--ep">
+								★ FINISHED {EPISODE_META[store.episode].code}!
+							</span>
+						{:else}
+							<span class="action-tag">
+								CLEARED {formatLevelName(store.episode, item.levelId)}
+							</span>
+						{/if}
+					</div>
+
+					{#if item.splitTimeMs !== null || (item.scoreDelta !== null && item.scoreDelta > 0)}
+						<div class="notif-meta">
+							{#if item.splitTimeMs !== null}
+								<span class="meta-time">{formatRaceClock(item.splitTimeMs)}</span>
+							{/if}
+							{#if item.scoreDelta !== null && item.scoreDelta > 0}
+								<span class="meta-pts">+{item.scoreDelta.toLocaleString('en-US')} PTS</span>
+							{/if}
+						</div>
+					{/if}
+				</div>
+			</div>
+		{/each}
+	</div>
+{/if}
+
+<style>
+	.notif-stack {
+		position: fixed;
+		top: 12px;
+		right: 14px;
+		z-index: 90;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 8px;
+		pointer-events: none;
+		max-width: min(360px, calc(100vw - 28px));
+	}
+
+	.notif-card {
+		display: flex;
+		align-items: stretch;
+		background-color: rgba(0, 0, 26, 0.94);
+		border: 2px solid var(--peer-color, var(--ega-lcyan));
+		box-shadow: 4px 4px 0 var(--ega-black);
+		color: var(--ega-white);
+		font-size: 12px;
+		line-height: 1.25;
+		overflow: hidden;
+		transform-origin: top right;
+		animation: notif-roll-down 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+		transition:
+			transform 320ms cubic-bezier(0.4, 0, 1, 1),
+			opacity 320ms ease;
+	}
+
+	.notif-card--episode {
+		border-color: var(--ega-yellow);
+		background-color: rgba(16, 16, 0, 0.96);
+	}
+
+	.notif-card--exiting {
+		animation: none;
+		opacity: 0;
+		transform: translateY(-22px) scaleY(0.78);
+	}
+
+	.notif-accent {
+		width: 5px;
+		background-color: var(--peer-color, var(--ega-lcyan));
+		flex-shrink: 0;
+	}
+
+	.notif-body {
+		padding: 6px 10px;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	.notif-top {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 6px;
+		font-weight: 700;
+	}
+
+	.ghost-icon {
+		flex-shrink: 0;
+		image-rendering: pixelated;
+	}
+
+	.peer-name {
+		color: var(--peer-color, var(--ega-lcyan));
+	}
+
+	.action-tag {
+		color: var(--ega-lgreen);
+	}
+
+	.action-tag--ep {
+		color: var(--ega-yellow);
+	}
+
+	.notif-meta {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 11px;
+		padding-left: 18px;
+	}
+
+	.meta-time {
+		color: var(--ega-yellow);
+		font-weight: 700;
+	}
+
+	.meta-pts {
+		color: var(--ega-lcyan);
+	}
+
+	@keyframes notif-roll-down {
+		0% {
+			opacity: 0;
+			transform: translateY(-28px) scaleY(0.72);
+		}
+		100% {
+			opacity: 1;
+			transform: translateY(0) scaleY(1);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.notif-card {
+			animation: none;
+			transition: opacity 150ms ease;
+		}
+
+		.notif-card--exiting {
+			transform: none;
+		}
+	}
+</style>

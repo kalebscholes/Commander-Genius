@@ -12,6 +12,7 @@
 	import SplitsHud from '#lib/components/SplitsHud.svelte';
 	import Scoreboard from '#lib/components/Scoreboard.svelte';
 	import DosErrorModal from '#lib/components/DosErrorModal.svelte';
+	import PeerStageNotifications from '#lib/components/PeerStageNotifications.svelte';
 
 	const store = new RaceStore();
 	let configOpen = $state(false);
@@ -58,6 +59,8 @@
 	onClose={() => (highScoresOpen = false)}
 	initialEpisode={store.episode}
 />
+
+<PeerStageNotifications {store} />
 
 <div class="race-shell">
 	<header class="dos-window topbar">

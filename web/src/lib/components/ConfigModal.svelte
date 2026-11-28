@@ -141,7 +141,7 @@
 	.config-backdrop {
 		position: fixed;
 		inset: 0;
-		z-index: 90;
+		z-index: 120;
 		background-color: rgba(0, 0, 0, 0.8);
 		display: flex;
 		align-items: center;

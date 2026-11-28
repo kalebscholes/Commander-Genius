@@ -246,7 +246,7 @@
 	.hs-backdrop {
 		position: fixed;
 		inset: 0;
-		z-index: 60;
+		z-index: 110;
 		background-color: rgba(0, 0, 0, 0.78);
 		display: flex;
 		align-items: center;

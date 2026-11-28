@@ -1,0 +1,97 @@
+import type { PlayerSnapshot, RaceMode } from './protocol';
+import { rgbToHex } from '../theme/ega';
+
+export interface PeerStageNotification {
+	id: number;
+	playerId: number;
+	playerName: string;
+	colorHex: string;
+	kind: 'stage' | 'episode';
+	levelId: number; // 1..16 for stage clears, 0 for full-episode finish
+	splitTimeMs: number | null;
+	scoreDelta: number | null;
+	createdAt: number;
+	exiting: boolean;
+}
+
+export type NewPeerStageNotification = Omit<
+	PeerStageNotification,
+	'id' | 'createdAt' | 'exiting'
+>;
+
+function getCompletedStageSet(player: PlayerSnapshot): Set<number> {
+	const stages = new Set<number>();
+	for (const lvlKey of Object.keys(player.levelSplits)) {
+		const lvl = Number(lvlKey);
+		if (Number.isInteger(lvl) && lvl >= 1 && lvl <= 16) {
+			stages.add(lvl);
+		}
+	}
+	for (let lvl = 1; lvl <= 16; lvl++) {
+		if ((player.completedMask & (1 << lvl)) !== 0) {
+			stages.add(lvl);
+		}
+	}
+	return stages;
+}
+
+export function detectPeerStageClears(
+	prev: PlayerSnapshot | undefined,
+	next: PlayerSnapshot,
+	selfId: number,
+	raceMode: RaceMode
+): NewPeerStageNotification[] {
+	if (!prev || next.playerId === selfId) {
+		return [];
+	}
+
+	const prevStages = getCompletedStageSet(prev);
+	const nextStages = getCompletedStageSet(next);
+	const colorHex = rgbToHex(next.color);
+	const events: NewPeerStageNotification[] = [];
+
+	// Detect newly completed stages (ignore resets where count shrinks)
+	if (nextStages.size >= prevStages.size) {
+		const newlyCleared: number[] = [];
+		for (const lvl of nextStages) {
+			if (!prevStages.has(lvl)) {
+				newlyCleared.push(lvl);
+			}
+		}
+		newlyCleared.sort((a, b) => a - b);
+
+		for (const lvl of newlyCleared) {
+			const split = next.levelSplits[lvl];
+			const splitTimeMs =
+				split !== undefined ? (split.durationMs ?? split.timeMs) : null;
+			const scoreDelta =
+				split !== undefined && split.scoreDelta !== undefined ? split.scoreDelta : null;
+			events.push({
+				playerId: next.playerId,
+				playerName: next.name,
+				colorHex,
+				kind: 'stage',
+				levelId: lvl,
+				splitTimeMs,
+				scoreDelta
+			});
+		}
+	}
+
+	// Detect full-episode finish
+	const prevEpisodeDone = prev.finishedMs !== null || (prev.itemsMask & (1 << 4)) !== 0;
+	const nextEpisodeDone = next.finishedMs !== null || (next.itemsMask & (1 << 4)) !== 0;
+	if (raceMode === 'full_episode' && !prevEpisodeDone && nextEpisodeDone) {
+		events.push({
+			playerId: next.playerId,
+			playerName: next.name,
+			colorHex,
+			kind: 'episode',
+			levelId: 0,
+			splitTimeMs: next.finishedMs,
+			scoreDelta: null
+		});
+	}
+
+	return events;
+}

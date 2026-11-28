@@ -18,6 +18,11 @@ import {
 import { assetVault } from '../assets/assetVault.svelte';
 import { highScoresStore } from '../scores/highScores.svelte';
 import {
+	detectPeerStageClears,
+	type NewPeerStageNotification,
+	type PeerStageNotification
+} from './stageNotifications';
+import {
 	generateSaveStateId,
 	makeQuickSaveId,
 	saveStateVault,
@@ -84,6 +89,8 @@ export interface GhostOverlayMarker {
 export class RaceStore {
 	roomId = $state('');
 	practiceMode = $state(false);
+	isFullscreen = $state(false);
+	peerNotifications = $state<PeerStageNotification[]>([]);
 	saveBusy = $state(false);
 	saveStatusMsg = $state<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null);
 	connected = $state(false);
@@ -256,6 +263,11 @@ export class RaceStore {
 		timeout: ReturnType<typeof setTimeout>;
 	} | null = null;
 	private saveStatusTimer: ReturnType<typeof setTimeout> | null = null;
+	private nextNotificationId = 1;
+	private notificationTimers = new Map<
+		number,
+		{ exitTimer: ReturnType<typeof setTimeout>; removeTimer: ReturnType<typeof setTimeout> }
+	>();
 
 	constructor() {
 		this.initBrowserControls();
@@ -442,8 +454,66 @@ export class RaceStore {
 			this.socket = null;
 		}
 		this.connected = false;
+		this.isFullscreen = false;
 		this.ghostMarkers = [];
 		this.peerWorldPos = {};
+		this.clearPeerNotifications();
+	}
+
+	setFullscreen(active: boolean) {
+		this.isFullscreen = active;
+		if (typeof window !== 'undefined') {
+			requestAnimationFrame(() => this.focusGameCanvas());
+		}
+	}
+
+	toggleFullscreen() {
+		this.setFullscreen(!this.isFullscreen);
+	}
+
+	pushPeerNotification(entry: NewPeerStageNotification) {
+		const id = this.nextNotificationId++;
+		const created: PeerStageNotification = {
+			...entry,
+			id,
+			createdAt: Date.now(),
+			exiting: false
+		};
+
+		// Keep at most 4 active notifications visible (newest on top)
+		const nextList = [created, ...this.peerNotifications];
+		const evicted = nextList.slice(4);
+		for (const old of evicted) {
+			const timers = this.notificationTimers.get(old.id);
+			if (timers) {
+				clearTimeout(timers.exitTimer);
+				clearTimeout(timers.removeTimer);
+				this.notificationTimers.delete(old.id);
+			}
+		}
+		this.peerNotifications = nextList.slice(0, 4);
+
+		const exitTimer = setTimeout(() => {
+			this.peerNotifications = this.peerNotifications.map((n) =>
+				n.id === id ? { ...n, exiting: true } : n
+			);
+		}, 3800);
+
+		const removeTimer = setTimeout(() => {
+			this.notificationTimers.delete(id);
+			this.peerNotifications = this.peerNotifications.filter((n) => n.id !== id);
+		}, 4150);
+
+		this.notificationTimers.set(id, { exitTimer, removeTimer });
+	}
+
+	clearPeerNotifications() {
+		for (const timers of this.notificationTimers.values()) {
+			clearTimeout(timers.exitTimer);
+			clearTimeout(timers.removeTimer);
+		}
+		this.notificationTimers.clear();
+		this.peerNotifications = [];
 	}
 
 	private setSaveStatus(kind: 'ok' | 'err' | 'info', text: string, ttlMs = 4500) {
@@ -1159,6 +1229,7 @@ export class RaceStore {
 			case 'episode_changed': {
 				this.episode = msg.episode;
 				this.peerWorldPos = {};
+				this.clearPeerNotifications();
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
@@ -1182,6 +1253,7 @@ export class RaceStore {
 				this.difficulty = msg.difficulty;
 				this.bridge.setGameDifficulty(msg.difficulty);
 				this.peerWorldPos = {};
+				this.clearPeerNotifications();
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
@@ -1202,6 +1274,7 @@ export class RaceStore {
 				this.raceMode = msg.raceMode;
 				this.startLevel = msg.startLevel;
 				this.peerWorldPos = {};
+				this.clearPeerNotifications();
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
@@ -1233,6 +1306,7 @@ export class RaceStore {
 				this.resetPauseClock();
 				this.status = 'countdown';
 				this.peerWorldPos = {};
+				this.clearPeerNotifications();
 				this.players = this.players.map((p) => {
 					let nextSplits = {};
 					if (msg.raceMode === 'level_by_level') {
@@ -1269,6 +1343,7 @@ export class RaceStore {
 				this.raceStartAt = null;
 				this.rngSeed = null;
 				this.resetPauseClock();
+				this.clearPeerNotifications();
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
@@ -1323,20 +1398,29 @@ export class RaceStore {
 			}
 
 			case 'splits_update': {
-				this.players = this.players.map((p) =>
-					p.playerId === msg.playerId
-						? {
-								...p,
-								levelId: msg.levelId,
-								completedMask: msg.completedMask,
-								itemsMask: msg.itemsMask,
-								score: msg.score,
-								lives: msg.lives,
-								levelSplits: msg.levelSplits,
-								finishedMs: msg.finishedMs
-							}
-						: p
-				);
+				const prev = this.players.find((p) => p.playerId === msg.playerId);
+				let updatedPlayer: PlayerSnapshot | undefined;
+				this.players = this.players.map((p) => {
+					if (p.playerId !== msg.playerId) return p;
+					updatedPlayer = {
+						...p,
+						levelId: msg.levelId,
+						completedMask: msg.completedMask,
+						itemsMask: msg.itemsMask,
+						score: msg.score,
+						lives: msg.lives,
+						levelSplits: msg.levelSplits,
+						finishedMs: msg.finishedMs
+					};
+					return updatedPlayer;
+				});
+
+				if (!this.practiceMode && this.status !== 'lobby' && updatedPlayer) {
+					const clears = detectPeerStageClears(prev, updatedPlayer, this.selfId, this.raceMode);
+					for (const ev of clears) {
+						this.pushPeerNotification(ev);
+					}
+				}
 				break;
 			}
 
