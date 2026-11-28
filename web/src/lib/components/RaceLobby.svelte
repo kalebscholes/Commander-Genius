@@ -12,9 +12,10 @@
 
 	interface Props {
 		store: RaceStore;
+		onRequestDropOut?: () => void;
 	}
 
-	let { store }: Props = $props();
+	let { store, onRequestDropOut }: Props = $props();
 
 	let nameInput = $state('KEEN_RACER');
 	let colorHex = $state('#55FFFF');
@@ -275,8 +276,14 @@
 							<span class="ega-text-cyan">(YOU)</span>
 						{/if}
 					</span>
-					<span class={p.ready ? 'ega-text-green' : 'ega-text-yellow'}>
-						{p.ready ? '[READY]' : '[STAND-BY]'}
+					<span
+						class={p.droppedOut
+							? 'ega-text-red'
+							: p.ready
+								? 'ega-text-green'
+								: 'ega-text-yellow'}
+					>
+						{p.droppedOut ? '[DNF]' : p.ready ? '[READY]' : '[STAND-BY]'}
 					</span>
 				</div>
 			{/each}
@@ -284,18 +291,26 @@
 
 		<!-- Action Footer -->
 		<div class="lobby-actions">
-			<button
-				type="button"
-				class="dos-btn"
-				class:dos-btn--active={Boolean(store.selfPlayer?.ready)}
-				disabled={!store.connected}
-				title={store.lobbyHotkeys.readyTooltip}
-				onclick={() => store.toggleReady()}
-			>
-				{store.selfPlayer?.ready
-					? `[ ${store.lobbyHotkeys.readyLabel} - UNREADY ]`
-					: `[ ${store.lobbyHotkeys.readyLabel} - READY UP ]`}
-			</button>
+			<div class="left-actions">
+				<button
+					type="button"
+					class="dos-btn"
+					class:dos-btn--active={Boolean(store.selfPlayer?.ready)}
+					disabled={!store.connected}
+					title={store.lobbyHotkeys.readyTooltip}
+					onclick={() => store.toggleReady()}
+				>
+					{store.selfPlayer?.ready
+						? `[ ${store.lobbyHotkeys.readyLabel} - UNREADY ]`
+						: `[ ${store.lobbyHotkeys.readyLabel} - READY UP ]`}
+				</button>
+
+				{#if store.canDropOut && onRequestDropOut}
+					<button type="button" class="dos-btn dos-btn--danger" onclick={onRequestDropOut}>
+						[ DROP OUT ]
+					</button>
+				{/if}
+			</div>
 
 			{#if store.isHost}
 				<div class="host-btns">
@@ -474,8 +489,10 @@
 		gap: 10px;
 	}
 
+	.left-actions,
 	.host-btns {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 8px;
 	}
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { RaceStore } from '#lib/net/raceStore.svelte';
 	import type { VorticonEpisode } from '#lib/net/protocol';
@@ -13,12 +14,51 @@
 	import Scoreboard from '#lib/components/Scoreboard.svelte';
 	import DosErrorModal from '#lib/components/DosErrorModal.svelte';
 	import PeerStageNotifications from '#lib/components/PeerStageNotifications.svelte';
+	import DropOutModal from '#lib/components/DropOutModal.svelte';
 
 	const store = new RaceStore();
 	let configOpen = $state(false);
 	let highScoresOpen = $state(false);
+	let dropOutModalOpen = $state(false);
+	let allowLeaveNavigation = $state(false);
 
 	const roomId = $derived((page.params.roomId ?? 'KEEN01').toUpperCase());
+
+	function openDropOutModal() {
+		if (!store.canDropOut) return;
+		dropOutModalOpen = true;
+	}
+
+	function cancelDropOut() {
+		dropOutModalOpen = false;
+		store.focusGameCanvas();
+	}
+
+	function confirmForfeit() {
+		dropOutModalOpen = false;
+		store.forfeitRace();
+	}
+
+	function confirmLeaveRoom() {
+		dropOutModalOpen = false;
+		allowLeaveNavigation = true;
+		store.disconnect();
+		void goto('/');
+	}
+
+	function handleExitClick(e: MouseEvent) {
+		if (store.canDropOut) {
+			e.preventDefault();
+			dropOutModalOpen = true;
+		}
+	}
+
+	beforeNavigate((nav) => {
+		if (store.canDropOut && !allowLeaveNavigation) {
+			nav.cancel();
+			dropOutModalOpen = true;
+		}
+	});
 
 	onMount(() => {
 		const epParam = Number(page.url.searchParams.get('ep'));
@@ -33,12 +73,20 @@
 			const reason = ev.reason instanceof Error ? ev.reason.message : String(ev.reason);
 			store.pushError('SYS', 'ERR_PROMISE', reason);
 		};
+		const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+			if (store.canDropOut && !allowLeaveNavigation) {
+				ev.preventDefault();
+				ev.returnValue = '';
+			}
+		};
 
 		window.addEventListener('error', onWinError);
 		window.addEventListener('unhandledrejection', onRejection);
+		window.addEventListener('beforeunload', onBeforeUnload);
 		return () => {
 			window.removeEventListener('error', onWinError);
 			window.removeEventListener('unhandledrejection', onRejection);
+			window.removeEventListener('beforeunload', onBeforeUnload);
 		};
 	});
 
@@ -60,6 +108,14 @@
 	initialEpisode={store.episode}
 />
 
+<DropOutModal
+	open={dropOutModalOpen}
+	{store}
+	onCancel={cancelDropOut}
+	onForfeit={confirmForfeit}
+	onLeaveRoom={confirmLeaveRoom}
+/>
+
 <PeerStageNotifications {store} />
 
 <div class="race-shell">
@@ -67,13 +123,18 @@
 		<div class="dos-titlebar">
 			<span>C:\KEEN\RACE&gt; ROOM: {roomId} <span class="dos-cursor"></span></span>
 			<div class="topbar-actions">
+				{#if store.canDropOut}
+					<button type="button" class="dos-btn dos-btn--danger config-btn" onclick={openDropOutModal}>
+						[ DROP OUT ]
+					</button>
+				{/if}
 				<button type="button" class="dos-btn config-btn" onclick={() => (highScoresOpen = true)}>
 					[ HIGH SCORES ]
 				</button>
 				<button type="button" class="dos-btn config-btn" onclick={() => (configOpen = true)}>
 					[ CONFIG / ASSETS ]
 				</button>
-				<a href="/" class="exit-link">[ ESC: EXIT TO DOS ]</a>
+				<a href="/" class="exit-link" onclick={handleExitClick}>[ ESC: EXIT TO DOS ]</a>
 			</div>
 		</div>
 	</header>
@@ -85,16 +146,24 @@
 			{#if store.assetsInitialized && !store.hasEpisodeAssets}
 				<AssetDropzone {store} selectedEpisode={store.episode} />
 			{/if}
-			<GameCanvas {store} onOpenConfig={() => (configOpen = true)} />
+			<GameCanvas
+				{store}
+				onOpenConfig={() => (configOpen = true)}
+				onRequestDropOut={openDropOutModal}
+			/>
 			<OverworldMap {store} />
 		</div>
 
 		<div class="side-col">
 			<SplitsHud {store} />
 			{#if store.showLiveScoreboard}
-				<Scoreboard {store} />
+				<Scoreboard
+					{store}
+					onRequestDropOut={openDropOutModal}
+					onLeaveRoom={confirmLeaveRoom}
+				/>
 			{:else}
-				<RaceLobby {store} />
+				<RaceLobby {store} onRequestDropOut={openDropOutModal} />
 			{/if}
 		</div>
 	</div>

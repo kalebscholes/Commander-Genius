@@ -167,6 +167,7 @@ export class RaceRoom {
       entry.player.lives = 3;
       entry.player.levelSplits = {};
       entry.player.finishedMs = null;
+      entry.player.droppedOut = false;
       entry.activeStageId = 0;
       entry.stageEnteredAt = null;
       entry.stageEnteredScore = 0;
@@ -199,6 +200,7 @@ export class RaceRoom {
       lives: 3,
       levelSplits: {},
       finishedMs: null,
+      droppedOut: false,
     };
 
     this.peers.set(connId, {
@@ -371,6 +373,7 @@ export class RaceRoom {
           entry.player.score = 0;
           entry.player.lives = 3;
           entry.player.finishedMs = null;
+          entry.player.droppedOut = false;
 
           if (this.raceMode === "level_by_level") {
             // Keep previously completed stages in this session, only clearing target stage if replayed
@@ -413,9 +416,46 @@ export class RaceRoom {
         break;
       }
 
+      case "drop_out": {
+        if (
+          (this.status !== "countdown" && this.status !== "racing") ||
+          player.droppedOut ||
+          player.finishedMs !== null
+        ) {
+          break;
+        }
+
+        player.droppedOut = true;
+        player.ready = false;
+        player.levelId = -1;
+        player.lastWorldX = null;
+        player.lastWorldY = null;
+        player.completedMask = 0;
+        player.itemsMask = 0;
+        player.score = 0;
+        player.lives = 0;
+        player.levelSplits = {};
+        player.finishedMs = null;
+
+        peer.activeStageId = 0;
+        peer.stageEnteredAt = null;
+        peer.stageEnteredScore = 0;
+        peer.isPaused = false;
+        peer.pauseStartedAt = null;
+        peer.pausedTotalMs = 0;
+        peer.stagePausedTotalMs = 0;
+
+        this.broadcast({
+          type: "player_dropped_out",
+          playerId: player.playerId,
+          player,
+        });
+        break;
+      }
+
       case "telemetry": {
-        // Ignore stale in-flight telemetry once the room has been reset to lobby
-        if (this.status === "lobby" || this.raceStartAt === null) {
+        // Ignore stale in-flight telemetry once the room has been reset to lobby or player dropped out
+        if (this.status === "lobby" || this.raceStartAt === null || player.droppedOut) {
           break;
         }
 

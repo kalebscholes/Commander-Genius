@@ -6,8 +6,8 @@ export interface PeerStageNotification {
 	playerId: number;
 	playerName: string;
 	colorHex: string;
-	kind: 'stage' | 'episode';
-	levelId: number; // 1..16 for stage clears, 0 for full-episode finish
+	kind: 'stage' | 'episode' | 'dropout' | 'left';
+	levelId: number; // 1..16 for stage clears, 0 for episode finish or drop-out/leave
 	splitTimeMs: number | null;
 	scoreDelta: number | null;
 	createdAt: number;
@@ -18,6 +18,21 @@ export type NewPeerStageNotification = Omit<
 	PeerStageNotification,
 	'id' | 'createdAt' | 'exiting'
 >;
+
+export function createPeerDropOutNotification(
+	player: PlayerSnapshot,
+	reason: 'dropout' | 'left'
+): NewPeerStageNotification {
+	return {
+		playerId: player.playerId,
+		playerName: player.name,
+		colorHex: rgbToHex(player.color),
+		kind: reason,
+		levelId: 0,
+		splitTimeMs: null,
+		scoreDelta: null
+	};
+}
 
 function getCompletedStageSet(player: PlayerSnapshot): Set<number> {
 	const stages = new Set<number>();

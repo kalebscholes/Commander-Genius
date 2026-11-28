@@ -9,9 +9,10 @@
 	interface Props {
 		store: RaceStore;
 		onOpenConfig?: () => void;
+		onRequestDropOut?: () => void;
 	}
 
-	let { store, onOpenConfig }: Props = $props();
+	let { store, onOpenConfig, onRequestDropOut }: Props = $props();
 
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let scanlinesEnabled = $state(true);
@@ -116,6 +117,15 @@
 				>
 					{scanlinesEnabled ? '[ CRT: ON ]' : '[ CRT: OFF ]'}
 				</button>
+				{#if store.canDropOut && onRequestDropOut}
+					<button
+						type="button"
+						class="dos-btn dos-btn--danger fs-btn"
+						onclick={onRequestDropOut}
+					>
+						[ DROP OUT ]
+					</button>
+				{/if}
 			</div>
 
 			{#if !store.practiceMode}

@@ -45,6 +45,7 @@ export interface PlayerSnapshot {
 	lives: number;
 	levelSplits: Record<number, LevelSplit>;
 	finishedMs: number | null;
+	droppedOut?: boolean;
 }
 
 export type ClientMessage =
@@ -89,6 +90,9 @@ export type ClientMessage =
 			type: 'reset_race';
 	  }
 	| {
+			type: 'drop_out';
+	  }
+	| {
 			type: 'telemetry';
 			levelId: number;
 			x: number;
@@ -129,6 +133,11 @@ export type ServerMessage =
 			type: 'player_left';
 			playerId: number;
 			hostId: number;
+	  }
+	| {
+			type: 'player_dropped_out';
+			playerId: number;
+			player: PlayerSnapshot;
 	  }
 	| {
 			type: 'episode_changed';

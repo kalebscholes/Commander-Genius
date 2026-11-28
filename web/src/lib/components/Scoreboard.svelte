@@ -6,6 +6,8 @@
 
 	interface Props {
 		store: RaceStore;
+		onRequestDropOut?: () => void;
+		onLeaveRoom?: () => void;
 	}
 
 	interface StageCelebration {
@@ -13,7 +15,7 @@
 		seq: number;
 	}
 
-	let { store }: Props = $props();
+	let { store, onRequestDropOut, onLeaveRoom }: Props = $props();
 
 	let expandedIds = $state<Record<number, boolean>>({});
 	let celebrations = $state<Record<number, StageCelebration>>({});
@@ -162,6 +164,24 @@
 	</div>
 
 	<div class="dos-body sb-wrap">
+		{#if store.selfDroppedOut}
+			<div class="spectator-banner">
+				<span>[ YOU DROPPED OUT (DNF) — SPECTATING LIVE RACE ]</span>
+				<div class="spectator-actions">
+					{#if store.isHost}
+						<button type="button" class="dos-btn sb-btn" onclick={() => store.resetRace()}>
+							[ RESET ROOM ]
+						</button>
+					{/if}
+					{#if onLeaveRoom}
+						<button type="button" class="dos-btn dos-btn--danger sb-btn" onclick={onLeaveRoom}>
+							[ LEAVE ROOM ]
+						</button>
+					{/if}
+				</div>
+			</div>
+		{/if}
+
 		{#if store.rankedScoreboard.length === 0}
 			<div class="sb-empty">NO RACERS CONNECTED YET.</div>
 		{:else}
@@ -180,16 +200,18 @@
 						{@const hex = rgbToHex(p.color)}
 						{@const splits = splitEntries(p.levelSplits)}
 						{@const isSelf = p.playerId === store.selfId}
+						{@const isDnf = Boolean(p.droppedOut)}
 						{@const isExpanded = Boolean(expandedIds[p.playerId])}
 						{@const celebration = celebrations[p.playerId]}
 						{@const accumMs = store.getAccumulatedTimeMs(p)}
 						{@const totalScore = store.getAccumulatedScore(p)}
 						{@const stageCount = store.getCompletedStageCount(p)}
 						{@const inActiveUnfinishedStage =
-							p.levelId >= 1 && !p.levelSplits[p.levelId] && store.status === 'racing'}
+							!isDnf && p.levelId >= 1 && !p.levelSplits[p.levelId] && store.status === 'racing'}
 						<tr
 							class="sb-row"
 							class:sb-self={isSelf}
+							class:sb-dnf={isDnf}
 							class:sb-expanded={isExpanded}
 							class:sb-celebrating={Boolean(celebration)}
 							role="button"
@@ -201,7 +223,9 @@
 						>
 							<td class="rank-cell">
 								<span class="twist">{isExpanded ? '▼' : '▶'}</span>
-								{#if idx === 0}
+								{#if isDnf}
+									<span class="ega-text-red">-</span>
+								{:else if idx === 0}
 									<span class="ega-text-yellow">1</span>
 								{:else if idx === 1}
 									<span class="ega-text-white">2</span>
@@ -214,8 +238,12 @@
 							<td class="racer-cell">
 								<span style="color: {hex}">[■]</span>
 								<span class="ega-text-white">{p.name}</span>
-								<span class="lives-tag">x{Math.max(0, p.lives)}</span>
-								{#if celebration}
+								{#if isDnf}
+									<span class="dnf-badge">[DNF]</span>
+								{:else}
+									<span class="lives-tag">x{Math.max(0, p.lives)}</span>
+								{/if}
+								{#if celebration && !isDnf}
 									{#key celebration.seq}
 										<span class="stage-clear-badge" aria-live="polite">
 											★ S{String(celebration.level).padStart(2, '0')} CLEAR!
@@ -224,7 +252,9 @@
 								{/if}
 							</td>
 							<td class="num">
-								{#if accumMs !== null}
+								{#if isDnf}
+									<span class="ega-text-red">DROPPED</span>
+								{:else if accumMs !== null}
 									<span class={p.finishedMs !== null ? 'ega-text-green' : 'ega-text-yellow'}>
 										{formatRaceClock(accumMs)}
 									</span>
@@ -232,8 +262,8 @@
 									<span class="muted">--:--.--</span>
 								{/if}
 							</td>
-							<td class="num ega-text-cyan">{formatScore(totalScore)}</td>
-							<td class="num">{stageCount}</td>
+							<td class="num ega-text-cyan">{isDnf ? '--' : formatScore(totalScore)}</td>
+							<td class="num">{isDnf ? '--' : stageCount}</td>
 						</tr>
 
 						{#if isExpanded}
@@ -242,12 +272,16 @@
 									<div class="details-box">
 										<div class="details-head">
 											<span>{p.name} — LEVEL BREAKDOWN</span>
-											<span class="ega-text-cyan">
-												NOW: {formatLevelName(store.episode, p.levelId)}
+											<span class={isDnf ? 'ega-text-red' : 'ega-text-cyan'}>
+												{isDnf ? 'STATUS: DROPPED OUT (DNF)' : `NOW: ${formatLevelName(store.episode, p.levelId)}`}
 											</span>
 										</div>
 
-										{#if splits.length === 0 && !inActiveUnfinishedStage}
+										{#if isDnf}
+											<div class="details-empty ega-text-red">
+												RACER FORFEITED THIS RACE (PROGRESS ERASED).
+											</div>
+										{:else if splits.length === 0 && !inActiveUnfinishedStage}
 											<div class="details-empty">
 												NO STAGES COMPLETED YET.
 											</div>
@@ -309,14 +343,71 @@
 				</tbody>
 			</table>
 
-			<div class="sb-footer">
-				CLICK ANY RACER ROW FOR LEVEL DETAILS | PRESS ESC TO PAUSE &amp; OPEN LOBBY
+			<div class="sb-footer-row">
+				<div class="sb-footer">
+					CLICK ANY RACER ROW FOR LEVEL DETAILS | PRESS ESC TO PAUSE &amp; OPEN LOBBY
+				</div>
+				{#if store.canDropOut && onRequestDropOut}
+					<button
+						type="button"
+						class="dos-btn dos-btn--danger sb-btn"
+						onclick={onRequestDropOut}
+					>
+						[ DROP OUT ]
+					</button>
+				{/if}
 			</div>
 		{/if}
 	</div>
 </section>
 
 <style>
+	.spectator-banner {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 7px 9px;
+		margin-bottom: 8px;
+		background-color: #1c0404;
+		border: 2px solid var(--ega-lred);
+		color: var(--ega-yellow);
+		font-size: 11px;
+		font-weight: 700;
+	}
+
+	.spectator-actions {
+		display: flex;
+		gap: 6px;
+	}
+
+	.sb-btn {
+		padding: 2px 7px;
+		font-size: 11px;
+		white-space: nowrap;
+	}
+
+	.sb-dnf {
+		opacity: 0.68;
+	}
+
+	.dnf-badge {
+		margin-left: 4px;
+		font-size: 10px;
+		font-weight: 700;
+		color: var(--ega-lred);
+	}
+
+	.sb-footer-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		margin-top: 6px;
+	}
+
 	.sb-wrap {
 		background-color: var(--ega-black);
 		padding: 8px;

@@ -18,6 +18,7 @@ import {
 import { assetVault } from '../assets/assetVault.svelte';
 import { highScoresStore } from '../scores/highScores.svelte';
 import {
+	createPeerDropOutNotification,
 	detectPeerStageClears,
 	type NewPeerStageNotification,
 	type PeerStageNotification
@@ -134,6 +135,14 @@ export class RaceStore {
 	readonly nonFatalErrors = $derived(this.errors.filter((e) => !e.fatal));
 	readonly isHost = $derived(this.selfId !== 0 && this.selfId === this.hostId);
 	readonly selfPlayer = $derived(this.players.find((p) => p.playerId === this.selfId) ?? null);
+	readonly selfDroppedOut = $derived(Boolean(this.selfPlayer?.droppedOut));
+	readonly canDropOut = $derived(
+		!this.practiceMode &&
+			this.connected &&
+			(this.status === 'countdown' || this.status === 'racing') &&
+			!this.selfDroppedOut &&
+			this.selfPlayer?.finishedMs === null
+	);
 	readonly readyCount = $derived(this.players.filter((p) => p.ready).length);
 	readonly allPlayersReady = $derived(
 		this.players.length > 0 && this.players.every((p) => p.ready)
@@ -141,7 +150,8 @@ export class RaceStore {
 	readonly hasEpisodeAssets = $derived(this.assetsLoaded[this.episode]);
 	readonly inGameplay = $derived(Boolean(this.localTelemetry?.inGameplay));
 	readonly isPaused = $derived(
-		this.engineStarted &&
+		!this.selfDroppedOut &&
+			this.engineStarted &&
 			this.inGameplay &&
 			Boolean(this.localTelemetry?.isPaused) &&
 			(!this.connected || this.status !== 'lobby')
@@ -152,8 +162,12 @@ export class RaceStore {
 			(!this.connected || this.status !== 'lobby') &&
 			(this.inGameplay || this.status === 'countdown' || this.status === 'racing')
 	);
-	readonly showLobbyUi = $derived(!this.isActivelyPlaying);
-	readonly showLiveScoreboard = $derived(this.isActivelyPlaying);
+	readonly showLobbyUi = $derived(
+		!this.isActivelyPlaying && !(this.selfDroppedOut && this.status !== 'lobby')
+	);
+	readonly showLiveScoreboard = $derived(
+		this.isActivelyPlaying || (this.selfDroppedOut && this.status !== 'lobby')
+	);
 	readonly osBadge = $derived(getOsBadgeLabel(this.browserOS));
 	readonly lobbyHotkeys = $derived(getLobbyHotkeys(this.browserOS));
 	readonly hasMacCtrlConflict = $derived(
@@ -174,6 +188,11 @@ export class RaceStore {
 	});
 	readonly rankedScoreboard = $derived.by(() => {
 		return [...this.players].sort((a, b) => {
+			// Dropped-out (DNF) racers always rank below active and finished racers
+			const aDnf = Boolean(a.droppedOut);
+			const bDnf = Boolean(b.droppedOut);
+			if (aDnf !== bDnf) return aDnf ? 1 : -1;
+
 			if (this.raceMode === 'level_by_level') {
 				const aStages = this.getCompletedStageCount(a);
 				const bStages = this.getCompletedStageCount(b);
@@ -210,6 +229,7 @@ export class RaceStore {
 	}
 
 	getAccumulatedTimeMs(player: PlayerSnapshot): number | null {
+		if (player.droppedOut) return null;
 		if (this.raceMode === 'level_by_level') {
 			const completedSumMs = Object.values(player.levelSplits).reduce(
 				(acc, sp) => acc + (sp.durationMs ?? sp.timeMs),
@@ -1106,6 +1126,44 @@ export class RaceStore {
 		this.send({ type: 'reset_race' });
 	}
 
+	forfeitRace() {
+		if (!this.canDropOut) return;
+		this.send({ type: 'drop_out' });
+		this.isFullscreen = false;
+		this.bridge.resetRaceToLobby();
+		this.ghostMarkers = [];
+		if (this.localTelemetry) {
+			this.localTelemetry = {
+				...this.localTelemetry,
+				levelId: -1,
+				completedMask: 0,
+				itemsMask: 0,
+				score: 0,
+				lives: 0,
+				inGameplay: false,
+				isPaused: false
+			};
+		}
+		this.players = this.players.map((p) =>
+			p.playerId === this.selfId
+				? {
+						...p,
+						droppedOut: true,
+						ready: false,
+						levelId: -1,
+						lastWorldX: null,
+						lastWorldY: null,
+						completedMask: 0,
+						itemsMask: 0,
+						score: 0,
+						lives: 0,
+						levelSplits: {},
+						finishedMs: null
+					}
+				: p
+		);
+	}
+
 	private resetPauseClock() {
 		this.pausedAccumMs = 0;
 		this.pauseStartedAtMs = null;
@@ -1215,6 +1273,7 @@ export class RaceStore {
 			}
 
 			case 'player_left': {
+				const departing = this.players.find((p) => p.playerId === msg.playerId);
 				this.hostId = msg.hostId;
 				this.players = this.players.filter((p) => p.playerId !== msg.playerId);
 				this.bridge.removeRemoteGhost(msg.playerId);
@@ -1222,6 +1281,32 @@ export class RaceStore {
 					const next = { ...this.peerWorldPos };
 					delete next[msg.playerId];
 					this.peerWorldPos = next;
+				}
+				if (
+					departing &&
+					!this.practiceMode &&
+					(this.status === 'countdown' || this.status === 'racing') &&
+					departing.playerId !== this.selfId &&
+					!departing.droppedOut &&
+					departing.finishedMs === null
+				) {
+					this.pushPeerNotification(createPeerDropOutNotification(departing, 'left'));
+				}
+				break;
+			}
+
+			case 'player_dropped_out': {
+				this.players = this.players.map((p) =>
+					p.playerId === msg.playerId ? msg.player : p
+				);
+				this.bridge.removeRemoteGhost(msg.playerId);
+				if (this.peerWorldPos[msg.playerId]) {
+					const next = { ...this.peerWorldPos };
+					delete next[msg.playerId];
+					this.peerWorldPos = next;
+				}
+				if (!this.practiceMode && msg.playerId !== this.selfId) {
+					this.pushPeerNotification(createPeerDropOutNotification(msg.player, 'dropout'));
 				}
 				break;
 			}
@@ -1241,7 +1326,8 @@ export class RaceStore {
 					score: 0,
 					lives: 3,
 					levelSplits: {},
-					finishedMs: null
+					finishedMs: null,
+					droppedOut: false
 				}));
 				if (this.engineStarted && this.assetsLoaded[msg.episode]) {
 					this.bridge.launchEpisode(msg.episode);
@@ -1265,7 +1351,8 @@ export class RaceStore {
 					score: 0,
 					lives: 3,
 					levelSplits: {},
-					finishedMs: null
+					finishedMs: null,
+					droppedOut: false
 				}));
 				break;
 			}
@@ -1286,7 +1373,8 @@ export class RaceStore {
 					score: 0,
 					lives: 3,
 					levelSplits: {},
-					finishedMs: null
+					finishedMs: null,
+					droppedOut: false
 				}));
 				break;
 			}
@@ -1325,7 +1413,8 @@ export class RaceStore {
 						score: 0,
 						lives: 3,
 						levelSplits: nextSplits,
-						finishedMs: null
+						finishedMs: null,
+						droppedOut: false
 					};
 				});
 
@@ -1355,7 +1444,8 @@ export class RaceStore {
 					score: 0,
 					lives: 3,
 					levelSplits: {},
-					finishedMs: null
+					finishedMs: null,
+					droppedOut: false
 				}));
 				this.bridge.resetRaceToLobby();
 				this.bridge.clearAllGhosts();
@@ -1532,7 +1622,7 @@ export class RaceStore {
 
 			if (snap.scoreboardSeq !== this.lastScoreboardSeq) {
 				this.lastScoreboardSeq = snap.scoreboardSeq;
-				if (!this.practiceMode && snap.lastCompletedLevel === 0 && snap.score > 0) {
+				if (!this.practiceMode && !this.selfDroppedOut && snap.lastCompletedLevel === 0 && snap.score > 0) {
 					const isGameOver = (snap.itemsMask & (1 << 5)) !== 0;
 					const ep =
 						snap.episode === 1 || snap.episode === 2 || snap.episode === 3
@@ -1556,7 +1646,7 @@ export class RaceStore {
 				}
 			}
 
-			if (snap.inGameplay && this.connected && this.status !== 'lobby') {
+			if (snap.inGameplay && this.connected && this.status !== 'lobby' && !this.selfDroppedOut) {
 				this.send({
 					type: 'telemetry',
 					levelId: snap.levelId,

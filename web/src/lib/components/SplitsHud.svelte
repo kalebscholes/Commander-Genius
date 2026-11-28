@@ -69,7 +69,9 @@
 							<span style="color: {hex}">[■]</span>
 							<span class="ega-text-white">{p.name}</span>
 						</span>
-						{#if p.finishedMs !== null}
+						{#if p.droppedOut}
+							<span class="ega-text-red">DROPPED OUT (DNF)</span>
+						{:else if p.finishedMs !== null}
 							<span class="ega-text-yellow">FIN {formatRaceClock(p.finishedMs)}</span>
 						{:else if done}
 							<span class="ega-text-green">FINISHED</span>
