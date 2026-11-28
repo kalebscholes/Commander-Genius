@@ -57,6 +57,8 @@ import {
 } from '../input/keybindings';
 
 const CONTROL_PRESET_STORAGE_KEY = 'cg_control_preset';
+const CRT_SCANLINES_STORAGE_KEY = 'cg_crt_scanlines';
+const GHOST_LABELS_STORAGE_KEY = 'cg_ghost_labels';
 
 const DEFAULT_WS_BASE_URL: string | undefined =
 	typeof window !== 'undefined' ? import.meta.env.VITE_WS_URL || undefined : undefined;
@@ -122,6 +124,7 @@ export class RaceStore {
 	localTelemetry = $state<TelemetrySnapshot | null>(null);
 	ghostMarkers = $state<GhostOverlayMarker[]>([]);
 	showGhostLabels = $state(true);
+	crtScanlines = $state(true);
 	worldMap = $state<WorldMapData | null>(null);
 	peerWorldPos = $state<Record<number, { levelId: number; x: number; y: number }>>({});
 
@@ -301,6 +304,14 @@ export class RaceStore {
 		let stored: string | null = null;
 		try {
 			stored = window.localStorage.getItem(CONTROL_PRESET_STORAGE_KEY);
+			const storedCrt = window.localStorage.getItem(CRT_SCANLINES_STORAGE_KEY);
+			if (storedCrt !== null) {
+				this.crtScanlines = storedCrt !== '0';
+			}
+			const storedLabels = window.localStorage.getItem(GHOST_LABELS_STORAGE_KEY);
+			if (storedLabels !== null) {
+				this.showGhostLabels = storedLabels !== '0';
+			}
 		} catch {
 			stored = null;
 		}
@@ -910,10 +921,28 @@ export class RaceStore {
 		return imported;
 	}
 
+	toggleCrtScanlines() {
+		this.crtScanlines = !this.crtScanlines;
+		if (typeof window !== 'undefined') {
+			try {
+				window.localStorage.setItem(CRT_SCANLINES_STORAGE_KEY, this.crtScanlines ? '1' : '0');
+			} catch {
+				// Ignore storage errors
+			}
+		}
+	}
+
 	toggleGhostLabels() {
 		this.showGhostLabels = !this.showGhostLabels;
 		if (!this.showGhostLabels) {
 			this.ghostMarkers = [];
+		}
+		if (typeof window !== 'undefined') {
+			try {
+				window.localStorage.setItem(GHOST_LABELS_STORAGE_KEY, this.showGhostLabels ? '1' : '0');
+			} catch {
+				// Ignore storage errors
+			}
 		}
 	}
 

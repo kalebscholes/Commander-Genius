@@ -2,7 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import type { RaceStore } from '../net/raceStore.svelte';
 	import type { LevelSplit, PlayerSnapshot } from '../net/protocol';
-	import { formatLevelName, formatRaceClock, rgbToHex } from '../theme/ega';
+	import { EP2_CITY_LEVELS, formatLevelName, formatRaceClock, rgbToHex } from '../theme/ega';
 
 	interface Props {
 		store: RaceStore;
@@ -128,6 +128,14 @@
 
 	function formatScore(score: number): string {
 		return Math.max(0, Math.floor(score)).toLocaleString('en-US');
+	}
+
+	function ep2CitiesSaved(mask: number): number {
+		let count = 0;
+		for (const lvl of EP2_CITY_LEVELS) {
+			if ((mask & (1 << lvl)) !== 0) count++;
+		}
+		return count;
 	}
 
 	function splitEntries(splits: Record<number, LevelSplit>) {
@@ -267,6 +275,10 @@
 						</tr>
 
 						{#if isExpanded}
+							{@const joy = (p.itemsMask & 1) !== 0}
+							{@const bat = (p.itemsMask & 2) !== 0}
+							{@const vac = (p.itemsMask & 4) !== 0}
+							{@const whs = (p.itemsMask & 8) !== 0}
 							<tr class="details-row">
 								<td colspan="5">
 									<div class="details-box">
@@ -276,6 +288,30 @@
 												{isDnf ? 'STATUS: DROPPED OUT (DNF)' : `NOW: ${formatLevelName(store.episode, p.levelId)}`}
 											</span>
 										</div>
+
+										{#if !isDnf}
+											<div class="details-objectives">
+												{#if store.episode === 1}
+													<span class="obj-label">SHIP PARTS:</span>
+													<span class="parts-row">
+														<span class:part-on={joy}>[JOY]</span>
+														<span class:part-on={bat}>[BAT]</span>
+														<span class:part-on={vac}>[VAC]</span>
+														<span class:part-on={whs}>[WHS]</span>
+													</span>
+												{:else if store.episode === 2}
+													<span class="obj-label">OBJECTIVE:</span>
+													<span class="ega-text-yellow">
+														CITIES SAVED: {ep2CitiesSaved(p.completedMask)}/8
+													</span>
+												{:else}
+													<span class="obj-label">OBJECTIVE:</span>
+													<span class={(p.completedMask & (1 << 16)) !== 0 ? 'ega-text-green' : 'ega-text-lgrey'}>
+														MORTIMER: {(p.completedMask & (1 << 16)) !== 0 ? 'DEFEATED' : 'ALIVE'}
+													</span>
+												{/if}
+											</div>
+										{/if}
 
 										{#if isDnf}
 											<div class="details-empty ega-text-red">
@@ -603,6 +639,34 @@
 		border-bottom: 1px solid var(--ega-dgrey);
 		padding-bottom: 4px;
 		margin-bottom: 4px;
+	}
+
+	.details-objectives {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px;
+		font-size: 11px;
+		padding: 4px 0 6px;
+		margin-bottom: 4px;
+		border-bottom: 1px dashed var(--ega-dgrey);
+	}
+
+	.obj-label {
+		color: var(--ega-lgrey);
+		font-weight: 700;
+	}
+
+	.parts-row {
+		display: inline-flex;
+		gap: 4px;
+		color: var(--ega-dgrey);
+		font-weight: 700;
+	}
+
+	.part-on {
+		color: var(--ega-lgreen);
 	}
 
 	.details-empty {

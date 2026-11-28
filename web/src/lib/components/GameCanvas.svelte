@@ -15,7 +15,6 @@
 	let { store, onOpenConfig, onRequestDropOut }: Props = $props();
 
 	let canvasEl: HTMLCanvasElement | undefined = $state();
-	let scanlinesEnabled = $state(true);
 	let initError = $state<string | null>(null);
 
 	const countdownSec = $derived(Math.ceil(store.countdownRemainingMs / 1000));
@@ -32,6 +31,16 @@
 		store.initWasm(canvasEl).catch((err) => {
 			initError = err instanceof Error ? err.message : 'FAILED TO LOAD WASM ENGINE';
 		});
+	});
+
+	$effect(() => {
+		if (!canvasEl) return;
+		const shouldFocus =
+			store.engineStarted &&
+			(store.status === 'countdown' || store.status === 'racing' || !store.connected);
+		if (shouldFocus) {
+			requestAnimationFrame(() => canvasEl?.focus());
+		}
 	});
 
 	$effect(() => {
@@ -105,18 +114,7 @@
 					>
 						[ ]: Q-LOAD ]
 					</button>
-				{:else}
-					<button type="button" class="dos-btn fs-btn" onclick={() => store.toggleGhostLabels()}>
-						{store.showGhostLabels ? '[ LABELS: ON ]' : '[ LABELS: OFF ]'}
-					</button>
 				{/if}
-				<button
-					type="button"
-					class="dos-btn fs-btn"
-					onclick={() => (scanlinesEnabled = !scanlinesEnabled)}
-				>
-					{scanlinesEnabled ? '[ CRT: ON ]' : '[ CRT: OFF ]'}
-				</button>
 				{#if store.canDropOut && onRequestDropOut}
 					<button
 						type="button"
@@ -190,18 +188,7 @@
 					>
 						[ ]: Q-LOAD ]
 					</button>
-				{:else}
-					<button type="button" class="dos-btn" onclick={() => store.toggleGhostLabels()}>
-						{store.showGhostLabels ? '[ LABELS: ON ]' : '[ LABELS: OFF ]'}
-					</button>
 				{/if}
-				<button
-					type="button"
-					class="dos-btn"
-					onclick={() => (scanlinesEnabled = !scanlinesEnabled)}
-				>
-					{scanlinesEnabled ? '[ CRT: ON ]' : '[ CRT: OFF ]'}
-				</button>
 				<button
 					type="button"
 					class="dos-btn"
@@ -210,7 +197,6 @@
 				>
 					[ FULLSCREEN ]
 				</button>
-				<button type="button" class="dos-btn" onclick={focusCanvas}> [ FOCUS KEYS ] </button>
 			</div>
 		</div>
 	{/if}
@@ -238,7 +224,7 @@
 				/>
 			{/if}
 
-			{#if scanlinesEnabled}
+			{#if store.crtScanlines}
 				<div class="dos-scanlines"></div>
 			{/if}
 

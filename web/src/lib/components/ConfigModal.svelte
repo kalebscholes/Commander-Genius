@@ -21,9 +21,13 @@
 	let { open, onClose, store, selectedEpisode }: Props = $props();
 
 	const CONTROL_PRESET_STORAGE_KEY = 'cg_control_preset';
+	const CRT_SCANLINES_STORAGE_KEY = 'cg_crt_scanlines';
+	const GHOST_LABELS_STORAGE_KEY = 'cg_ghost_labels';
 
 	let localOS = $state<BrowserOS>('windows');
 	let localMode = $state<StoredControlMode>('classic');
+	let localCrt = $state(true);
+	let localLabels = $state(true);
 
 	$effect(() => {
 		if (!open || typeof window === 'undefined' || store) return;
@@ -36,6 +40,10 @@
 			} else {
 				localMode = fallback;
 			}
+			const savedCrt = window.localStorage.getItem(CRT_SCANLINES_STORAGE_KEY);
+			localCrt = savedCrt === null ? true : savedCrt !== '0';
+			const savedLabels = window.localStorage.getItem(GHOST_LABELS_STORAGE_KEY);
+			localLabels = savedLabels === null ? true : savedLabels !== '0';
 		} catch {
 			localMode = fallback;
 		}
@@ -43,6 +51,8 @@
 
 	const activeOS = $derived(store ? store.browserOS : localOS);
 	const activeMode = $derived(store ? store.controlMode : localMode);
+	const activeCrt = $derived(store ? store.crtScanlines : localCrt);
+	const activeLabels = $derived(store ? store.showGhostLabels : localLabels);
 	const osBadge = $derived(getOsBadgeLabel(activeOS));
 
 	const PRESETS: { id: ControlPresetId; label: string; desc: string }[] = [
@@ -66,10 +76,47 @@
 		}
 	}
 
+	function toggleCrt() {
+		if (store) {
+			store.toggleCrtScanlines();
+			return;
+		}
+		localCrt = !localCrt;
+		if (typeof window !== 'undefined') {
+			try {
+				window.localStorage.setItem(CRT_SCANLINES_STORAGE_KEY, localCrt ? '1' : '0');
+			} catch {
+				// Ignore storage errors
+			}
+		}
+	}
+
+	function toggleLabels() {
+		if (store) {
+			store.toggleGhostLabels();
+			return;
+		}
+		localLabels = !localLabels;
+		if (typeof window !== 'undefined') {
+			try {
+				window.localStorage.setItem(GHOST_LABELS_STORAGE_KEY, localLabels ? '1' : '0');
+			} catch {
+				// Ignore storage errors
+			}
+		}
+	}
+
+	function closeModal() {
+		onClose();
+		if (store && typeof window !== 'undefined') {
+			requestAnimationFrame(() => store.focusGameCanvas());
+		}
+	}
+
 	function handleKeydown(e: KeyboardEvent) {
 		if (open && e.key === 'Escape') {
 			e.preventDefault();
-			onClose();
+			closeModal();
 		}
 	}
 </script>
@@ -84,16 +131,18 @@
 		aria-label="System and Asset Configuration"
 		tabindex="-1"
 		onclick={(e) => {
-			if (e.target === e.currentTarget) onClose();
+			if (e.target === e.currentTarget) closeModal();
 		}}
 		onkeydown={(e) => {
-			if (e.key === 'Escape') onClose();
+			if (e.key === 'Escape') closeModal();
 		}}
 	>
 		<div class="dos-window config-modal">
 			<div class="dos-titlebar">
 				<span>C:\KEEN\CONFIG.EXE — SYSTEM &amp; ASSET CONFIG</span>
-				<button type="button" class="dos-btn close-btn" onclick={onClose}> [ ESC / CLOSE ] </button>
+				<button type="button" class="dos-btn close-btn" onclick={closeModal}>
+					[ ESC / CLOSE ]
+				</button>
 			</div>
 
 			<div class="dos-body config-body">
@@ -126,9 +175,36 @@
 					</div>
 				</section>
 
+				<section class="dos-window dos-window--dark">
+					<div class="dos-titlebar">
+						<span>DISPLAY OPTIONS</span>
+						<span>CRT: {activeCrt ? 'ON' : 'OFF'}</span>
+					</div>
+					<div class="dos-body display-opts-body">
+						<div class="display-opts-grid">
+							<button
+								type="button"
+								class="dos-btn opt-btn"
+								class:dos-btn--active={activeCrt}
+								onclick={toggleCrt}
+							>
+								{activeCrt ? '[ CRT: ON ]' : '[ CRT: OFF ]'}
+							</button>
+							<button
+								type="button"
+								class="dos-btn opt-btn"
+								class:dos-btn--active={activeLabels}
+								onclick={toggleLabels}
+							>
+								{activeLabels ? '[ LABELS: ON ]' : '[ LABELS: OFF ]'}
+							</button>
+						</div>
+					</div>
+				</section>
+
 				<div class="modal-footer">
 					<span class="footer-hint">FILES STAY LOCAL IN YOUR BROWSER — NEVER UPLOADED.</span>
-					<button type="button" class="dos-btn dos-btn--primary" onclick={onClose}>
+					<button type="button" class="dos-btn dos-btn--primary" onclick={closeModal}>
 						[ DONE ]
 					</button>
 				</div>
@@ -200,6 +276,21 @@
 		border: 2px solid var(--ega-yellow);
 	}
 
+	.display-opts-body {
+		padding: 8px 10px;
+	}
+
+	.display-opts-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+
+	.opt-btn {
+		font-size: 12px;
+		padding: 6px 8px;
+	}
+
 	.modal-footer {
 		display: flex;
 		flex-wrap: wrap;
@@ -212,5 +303,11 @@
 	.footer-hint {
 		font-size: 11px;
 		color: var(--ega-lgrey);
+	}
+
+	@media (max-width: 560px) {
+		.display-opts-grid {
+			grid-template-columns: 1fr;
+		}
 	}
 </style>
