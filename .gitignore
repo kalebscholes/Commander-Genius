@@ -35,4 +35,4 @@ build-wasm/
 node_modules/
 web/.svelte-kit/
 web/static/wasm/
-party/.partykit/
+server/dist/

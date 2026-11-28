@@ -1,4 +1,4 @@
-import PartySocket from 'partysocket';
+import { RaceSocket } from './raceSocket';
 import type {
 	ClientMessage,
 	PlayerSnapshot,
@@ -9,10 +9,8 @@ import type {
 } from './protocol';
 import { KeenWasmBridge, type DetectedEpisodes, type TelemetrySnapshot } from '../wasm/keenBridge';
 
-const DEFAULT_PARTYKIT_HOST =
-	typeof window !== 'undefined'
-		? import.meta.env.VITE_PARTYKIT_HOST || `${window.location.hostname}:1999`
-		: 'localhost:1999';
+const DEFAULT_WS_BASE_URL: string | undefined =
+	typeof window !== 'undefined' ? import.meta.env.VITE_WS_URL || undefined : undefined;
 
 export type DosErrorSource = 'NET' | 'WASM' | 'VFS' | 'SYS';
 
@@ -72,7 +70,7 @@ export class RaceStore {
 
 	private nextErrorId = 1;
 	private lastCanvas: HTMLCanvasElement | null = null;
-	private socket: PartySocket | null = null;
+	private socket: RaceSocket | null = null;
 	private telemetryTimer: ReturnType<typeof setInterval> | null = null;
 	private clockRaf: number | null = null;
 
@@ -117,43 +115,39 @@ export class RaceStore {
 			this.episode = initialEpisode;
 		}
 
-		this.socket = new PartySocket({
-			host: DEFAULT_PARTYKIT_HOST,
-			room: roomId
-		});
-
-		this.socket.addEventListener('open', () => {
-			this.connected = true;
-			this.connectionError = null;
-			this.send({
-				type: 'join',
-				name: this.localName,
-				color: this.localColor,
-				alpha: this.localAlpha
-			});
-		});
-
-		this.socket.addEventListener('close', (ev) => {
-			this.connected = false;
-			if (!ev.wasClean && ev.code !== 1000) {
-				this.pushError(
-					'NET',
-					`ERR_WS_${ev.code || 'DROP'}`,
-					`LINK LOST TO PARTYKIT HOST (${DEFAULT_PARTYKIT_HOST}) — RECONNECTING...`
-				);
+		this.socket = new RaceSocket({
+			roomId,
+			baseUrl: DEFAULT_WS_BASE_URL,
+			onOpen: () => {
+				this.connected = true;
+				this.connectionError = null;
+				this.send({
+					type: 'join',
+					name: this.localName,
+					color: this.localColor,
+					alpha: this.localAlpha
+				});
+			},
+			onClose: (ev) => {
+				this.connected = false;
+				if (!ev.wasClean && ev.code !== 1000) {
+					this.pushError(
+						'NET',
+						`ERR_WS_${ev.code || 'DROP'}`,
+						`LINK LOST TO GHOST RACE WS SERVER — RECONNECTING...`
+					);
+				}
+			},
+			onError: (url) => {
+				const msg = `UNABLE TO REACH GHOST RACE WS SERVER (${url})`;
+				this.connectionError = msg;
+				this.pushError('NET', 'ERR_NET_UNREACH', msg, {
+					retry: () => this.connect(this.roomId, this.episode)
+				});
+			},
+			onMessage: (raw) => {
+				this.handleMessage(raw);
 			}
-		});
-
-		this.socket.addEventListener('error', () => {
-			const msg = `UNABLE TO REACH PARTYKIT SERVER (${DEFAULT_PARTYKIT_HOST})`;
-			this.connectionError = msg;
-			this.pushError('NET', 'ERR_NET_UNREACH', msg, {
-				retry: () => this.connect(this.roomId, this.episode)
-			});
-		});
-
-		this.socket.addEventListener('message', (event) => {
-			this.handleMessage(event.data);
 		});
 
 		this.startLoops();
@@ -236,9 +230,7 @@ export class RaceStore {
 	}
 
 	private send(msg: ClientMessage) {
-		if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-			this.socket.send(JSON.stringify(msg));
-		}
+		this.socket?.send(msg);
 	}
 
 	updateProfile(name: string, color: RGBColor, alpha: number) {

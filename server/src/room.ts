@@ -1,4 +1,5 @@
-import type * as Party from "partykit/server";
+import { randomBytes, randomUUID } from "node:crypto";
+import { WebSocket } from "ws";
 import type {
   ClientMessage,
   PlayerSnapshot,
@@ -6,7 +7,7 @@ import type {
   RaceStatus,
   ServerMessage,
   VorticonEpisode,
-} from "./protocol";
+} from "./protocol.js";
 
 // High-contrast 16-color EGA palette swatches for auto-assigned ghost colors
 const EGA_GHOST_SWATCHES: RGBColor[] = [
@@ -42,32 +43,59 @@ function sanitizeName(raw: string | undefined, playerId: number): string {
   return cleaned || `KEEN_${playerId}`;
 }
 
-export default class GhostRaceServer implements Party.Server {
+interface PeerEntry {
+  connId: string;
+  socket: WebSocket;
+  player: PlayerSnapshot;
+}
+
+export class RaceRoom {
   private nextPlayerId = 1;
-  private players = new Map<string, PlayerSnapshot>();
+  private peers = new Map<string, PeerEntry>();
   private hostId = 0;
   private episode: VorticonEpisode = 1;
   private status: RaceStatus = "lobby";
   private raceStartAt: number | null = null;
   private rngSeed: number | null = null;
 
-  constructor(readonly room: Party.Room) {}
+  constructor(readonly roomId: string) {}
 
-  private send(conn: Party.Connection, msg: ServerMessage) {
-    conn.send(JSON.stringify(msg));
+  get connectionCount(): number {
+    return this.peers.size;
   }
 
-  private broadcast(msg: ServerMessage, excludeIds: string[] = []) {
-    this.room.broadcast(JSON.stringify(msg), excludeIds);
+  isEmpty(): boolean {
+    return this.peers.size === 0;
   }
 
-  onConnect(conn: Party.Connection) {
+  private send(socket: WebSocket, msg: ServerMessage) {
+    if (socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(msg));
+    }
+  }
+
+  private broadcast(msg: ServerMessage, excludeConnId?: string) {
+    const payload = JSON.stringify(msg);
+    for (const peer of this.peers.values()) {
+      if (excludeConnId && peer.connId === excludeConnId) continue;
+      if (peer.socket.readyState === WebSocket.OPEN) {
+        peer.socket.send(payload);
+      }
+    }
+  }
+
+  private getPlayersList(): PlayerSnapshot[] {
+    return Array.from(this.peers.values(), (p) => p.player);
+  }
+
+  addPeer(socket: WebSocket): string {
+    const connId = randomUUID();
     const playerId = this.nextPlayerId++;
     const defaultColor = EGA_GHOST_SWATCHES[(playerId - 1) % EGA_GHOST_SWATCHES.length];
 
     const player: PlayerSnapshot = {
       playerId,
-      connId: conn.id,
+      connId,
       name: `KEEN_${playerId}`,
       color: defaultColor,
       alpha: 165,
@@ -78,12 +106,12 @@ export default class GhostRaceServer implements Party.Server {
       finishedMs: null,
     };
 
-    this.players.set(conn.id, player);
+    this.peers.set(connId, { connId, socket, player });
     if (this.hostId === 0) {
       this.hostId = playerId;
     }
 
-    this.send(conn, {
+    this.send(socket, {
       type: "welcome",
       selfId: playerId,
       hostId: this.hostId,
@@ -91,7 +119,7 @@ export default class GhostRaceServer implements Party.Server {
       status: this.status,
       raceStartAt: this.raceStartAt,
       rngSeed: this.rngSeed,
-      players: Array.from(this.players.values()),
+      players: this.getPlayersList(),
     });
 
     this.broadcast(
@@ -100,18 +128,22 @@ export default class GhostRaceServer implements Party.Server {
         player,
         hostId: this.hostId,
       },
-      [conn.id]
+      connId
     );
+
+    return connId;
   }
 
-  onMessage(raw: string, sender: Party.Connection) {
-    const player = this.players.get(sender.id);
-    if (!player) return;
+  handleMessage(connId: string, raw: string) {
+    const peer = this.peers.get(connId);
+    if (!peer) return;
+    const { player } = peer;
 
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw) as ClientMessage;
     } catch {
+      this.send(peer.socket, { type: "error", message: "MALFORMED PACKET PAYLOAD" });
       return;
     }
 
@@ -160,20 +192,18 @@ export default class GhostRaceServer implements Party.Server {
       case "start_race": {
         if (player.playerId !== this.hostId) return;
         const countdownSeconds = Math.max(1, Math.min(10, Math.round(msg.countdownSeconds ?? 3)));
-        const seedBytes = new Uint32Array(1);
-        crypto.getRandomValues(seedBytes);
-        const rngSeed = seedBytes[0] >>> 0;
+        const rngSeed = randomBytes(4).readUInt32BE(0);
 
         const now = Date.now();
         this.rngSeed = rngSeed;
         this.raceStartAt = now + countdownSeconds * 1000;
         this.status = "countdown";
 
-        for (const p of this.players.values()) {
-          p.levelId = 0;
-          p.completedMask = 0;
-          p.itemsMask = 0;
-          p.finishedMs = null;
+        for (const entry of this.peers.values()) {
+          entry.player.levelId = 0;
+          entry.player.completedMask = 0;
+          entry.player.itemsMask = 0;
+          entry.player.finishedMs = null;
         }
 
         this.broadcast({
@@ -191,19 +221,18 @@ export default class GhostRaceServer implements Party.Server {
         this.status = "lobby";
         this.raceStartAt = null;
         this.rngSeed = null;
-        for (const p of this.players.values()) {
-          p.ready = false;
-          p.levelId = -1;
-          p.completedMask = 0;
-          p.itemsMask = 0;
-          p.finishedMs = null;
+        for (const entry of this.peers.values()) {
+          entry.player.ready = false;
+          entry.player.levelId = -1;
+          entry.player.completedMask = 0;
+          entry.player.itemsMask = 0;
+          entry.player.finishedMs = null;
         }
         this.broadcast({ type: "race_reset" });
         break;
       }
 
       case "telemetry": {
-        // Relay lightweight movement telemetry at 25 Hz to all other peers
         this.broadcast(
           {
             type: "peer_telemetry",
@@ -214,7 +243,7 @@ export default class GhostRaceServer implements Party.Server {
             spriteFrame: msg.spriteFrame,
             direction: msg.direction,
           },
-          [sender.id]
+          connId
         );
 
         const finishedBit = (msg.itemsMask & (1 << 4)) !== 0;
@@ -248,19 +277,19 @@ export default class GhostRaceServer implements Party.Server {
     }
   }
 
-  onClose(conn: Party.Connection) {
-    const leaving = this.players.get(conn.id);
+  removePeer(connId: string) {
+    const leaving = this.peers.get(connId);
     if (!leaving) return;
 
-    this.players.delete(conn.id);
-    if (this.hostId === leaving.playerId) {
-      const nextHost = this.players.values().next().value as PlayerSnapshot | undefined;
-      this.hostId = nextHost ? nextHost.playerId : 0;
+    this.peers.delete(connId);
+    if (this.hostId === leaving.player.playerId) {
+      const nextPeer = this.peers.values().next().value as PeerEntry | undefined;
+      this.hostId = nextPeer ? nextPeer.player.playerId : 0;
     }
 
     this.broadcast({
       type: "player_left",
-      playerId: leaving.playerId,
+      playerId: leaving.player.playerId,
       hostId: this.hostId,
     });
   }
