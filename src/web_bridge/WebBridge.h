@@ -31,6 +31,7 @@ struct KeenTelemetry
     int32_t  lives;                  // +13: Local Keen current lives (inventory.lives)
     uint32_t scoreboard_seq;         // +14: Increments on level completion or collectHighScoreInfo
     int32_t  last_completed_level;   // +15: 1..16 on stage clear, 0 on episode finish/gameover
+    uint32_t controls_seq;           // +16: Increments whenever CInput bindings are changed/loaded
 };
 
 extern "C" {
@@ -61,5 +62,9 @@ CG_WEB_EXPORT void start_race_countdown(int seconds, uint32_t rng_seed);
 CG_WEB_EXPORT void start_race_at_level(int seconds, uint32_t rng_seed, int start_level);
 CG_WEB_EXPORT void freeze_for_countdown(int seconds, uint32_t rng_seed);
 CG_WEB_EXPORT void launch_vorticon_episode(int episode);
+
+// OS-Aware Control Presets & Keybinding Sync (JS <-> C++)
+CG_WEB_EXPORT void    set_control_preset(int preset, int apply_now);
+CG_WEB_EXPORT int32_t get_control_keysym(int command);
 
 } // extern "C"

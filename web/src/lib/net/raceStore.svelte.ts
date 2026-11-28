@@ -10,6 +10,22 @@ import type {
 } from './protocol';
 import { KeenWasmBridge, type DetectedEpisodes, type TelemetrySnapshot } from '../wasm/keenBridge';
 import { countCompletedLevels } from '../theme/ega';
+import {
+	PRESET_CODE_MAP,
+	detectBrowserOS,
+	getDefaultPresetForOS,
+	getLobbyHotkeys,
+	getOsBadgeLabel,
+	getPresetBindings,
+	hasMacOsArrowConflict,
+	matchControlPreset,
+	type ActiveKeybindings,
+	type BrowserOS,
+	type ControlPresetId,
+	type StoredControlMode
+} from '../input/keybindings';
+
+const CONTROL_PRESET_STORAGE_KEY = 'cg_control_preset';
 
 const DEFAULT_WS_BASE_URL: string | undefined =
 	typeof window !== 'undefined' ? import.meta.env.VITE_WS_URL || undefined : undefined;
@@ -53,6 +69,10 @@ export class RaceStore {
 	assetsLoaded = $state<DetectedEpisodes>({ 1: false, 2: false, 3: false });
 	localTelemetry = $state<TelemetrySnapshot | null>(null);
 
+	browserOS = $state<BrowserOS>('windows');
+	controlMode = $state<StoredControlMode>('classic');
+	activeBindings = $state<ActiveKeybindings>(getPresetBindings('classic'));
+
 	readonly activeFatalError = $derived(this.errors.find((e) => e.fatal) ?? null);
 	readonly nonFatalErrors = $derived(this.errors.filter((e) => !e.fatal));
 	readonly isHost = $derived(this.selfId !== 0 && this.selfId === this.hostId);
@@ -62,6 +82,11 @@ export class RaceStore {
 		this.players.length > 0 && this.players.every((p) => p.ready)
 	);
 	readonly hasEpisodeAssets = $derived(this.assetsLoaded[this.episode]);
+	readonly osBadge = $derived(getOsBadgeLabel(this.browserOS));
+	readonly lobbyHotkeys = $derived(getLobbyHotkeys(this.browserOS));
+	readonly hasMacCtrlConflict = $derived(
+		hasMacOsArrowConflict(this.activeBindings, this.browserOS)
+	);
 	readonly countdownRemainingMs = $derived.by(() => {
 		if (this.status !== 'countdown' || this.raceStartAt === null) return 0;
 		const serverNow = this.nowMs + this.serverClockOffsetMs;
@@ -98,9 +123,66 @@ export class RaceStore {
 	private nextErrorId = 1;
 	private lastCanvas: HTMLCanvasElement | null = null;
 	private lastLevelStartSeq = 0;
+	private lastControlsSeq = 0;
 	private socket: RaceSocket | null = null;
 	private telemetryTimer: ReturnType<typeof setInterval> | null = null;
 	private clockRaf: number | null = null;
+
+	constructor() {
+		this.initBrowserControls();
+	}
+
+	private initBrowserControls() {
+		if (typeof window === 'undefined') return;
+		this.browserOS = detectBrowserOS();
+		const fallbackPreset = getDefaultPresetForOS(this.browserOS);
+		let stored: string | null = null;
+		try {
+			stored = window.localStorage.getItem(CONTROL_PRESET_STORAGE_KEY);
+		} catch {
+			stored = null;
+		}
+		if (stored === 'macos' || stored === 'classic' || stored === 'zx' || stored === 'custom') {
+			this.controlMode = stored;
+		} else {
+			this.controlMode = fallbackPreset;
+		}
+		const initialPreset: ControlPresetId =
+			this.controlMode === 'custom' ? fallbackPreset : this.controlMode;
+		this.activeBindings = getPresetBindings(initialPreset);
+	}
+
+	private saveControlMode(mode: StoredControlMode) {
+		this.controlMode = mode;
+		if (typeof window === 'undefined') return;
+		try {
+			window.localStorage.setItem(CONTROL_PRESET_STORAGE_KEY, mode);
+		} catch {
+			// Ignore storage quota / privacy mode errors
+		}
+	}
+
+	private syncBindingsFromBridge(updateMode = false) {
+		const live = this.bridge.readActiveKeybindings();
+		if (!live) return;
+		this.activeBindings = live;
+		if (updateMode) {
+			this.saveControlMode(matchControlPreset(live));
+		}
+	}
+
+	async selectControlPreset(preset: ControlPresetId) {
+		this.saveControlMode(preset);
+		this.activeBindings = getPresetBindings(preset);
+		if (this.wasmReady) {
+			await this.bridge.setControlPreset(PRESET_CODE_MAP[preset], this.engineStarted);
+			const snap = this.bridge.readTelemetry();
+			if (snap) {
+				this.lastControlsSeq = snap.controlsSeq;
+			}
+			this.syncBindingsFromBridge(false);
+		}
+	}
 
 	pushError(
 		source: DosErrorSource,
@@ -207,6 +289,12 @@ export class RaceStore {
 			});
 			this.assetsLoaded = detected;
 			this.wasmReady = true;
+			const presetToStage: ControlPresetId =
+				this.controlMode === 'custom'
+					? getDefaultPresetForOS(this.browserOS)
+					: this.controlMode;
+			await this.bridge.setControlPreset(PRESET_CODE_MAP[presetToStage], false);
+			this.syncBindingsFromBridge(false);
 			for (const p of this.players) {
 				if (p.playerId !== this.selfId) {
 					this.bridge.setGhostAppearance(p.playerId, p.color[0], p.color[1], p.color[2], p.alpha);
@@ -246,8 +334,26 @@ export class RaceStore {
 	launchEngine() {
 		if (!this.wasmReady || !this.hasEpisodeAssets) return;
 		try {
+			const alreadyStarted = this.engineStarted;
 			this.bridge.startEngine(this.episode);
 			this.engineStarted = true;
+			if (!alreadyStarted && this.controlMode !== 'custom') {
+				void this.bridge
+					.setControlPreset(PRESET_CODE_MAP[this.controlMode], true)
+					.then(() => {
+						const snap = this.bridge.readTelemetry();
+						if (snap) {
+							this.lastControlsSeq = snap.controlsSeq;
+						}
+						this.syncBindingsFromBridge(false);
+					});
+			} else {
+				const snap = this.bridge.readTelemetry();
+				if (snap) {
+					this.lastControlsSeq = snap.controlsSeq;
+				}
+				this.syncBindingsFromBridge(this.controlMode === 'custom');
+			}
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			this.pushError('WASM', 'ERR_EXEC_FAIL', `FAILED TO EXECUTE KEEN${this.episode}.EXE: ${msg}`, {
@@ -558,6 +664,11 @@ export class RaceStore {
 			if (snap.levelStartSeq !== this.lastLevelStartSeq) {
 				this.lastLevelStartSeq = snap.levelStartSeq;
 				this.handleInGameLevelStart(snap.levelStartTarget);
+			}
+
+			if (snap.controlsSeq !== this.lastControlsSeq) {
+				this.lastControlsSeq = snap.controlsSeq;
+				this.syncBindingsFromBridge(true);
 			}
 
 			if (snap.inGameplay && this.connected) {

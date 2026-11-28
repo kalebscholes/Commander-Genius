@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { RaceStore } from '../net/raceStore.svelte';
+	import {
+		formatMoveBindingLabel,
+		formatSdlKeyLabel,
+		type ControlPresetId
+	} from '../input/keybindings';
 
 	interface Props {
 		store: RaceStore;
@@ -13,6 +18,18 @@
 	let initError = $state<string | null>(null);
 
 	const countdownSec = $derived(Math.ceil(store.countdownRemainingMs / 1000));
+	const moveLabel = $derived(formatMoveBindingLabel(store.activeBindings, store.browserOS));
+	const jumpLabel = $derived(formatSdlKeyLabel(store.activeBindings.jump, store.browserOS));
+	const pogoLabel = $derived(formatSdlKeyLabel(store.activeBindings.pogo, store.browserOS));
+	const fireLabel = $derived(formatSdlKeyLabel(store.activeBindings.fire, store.browserOS));
+	const statusLabel = $derived(formatSdlKeyLabel(store.activeBindings.status, store.browserOS));
+	const menuLabel = $derived(formatSdlKeyLabel(store.activeBindings.back, store.browserOS));
+
+	const PRESET_OPTIONS: { id: ControlPresetId; label: string; title: string }[] = [
+		{ id: 'macos', label: 'MACOS', title: 'Shift = Jump, Option = Pogo, Space = Raygun' },
+		{ id: 'classic', label: 'CLASSIC', title: 'Ctrl = Jump, Alt = Pogo, Space = Raygun' },
+		{ id: 'zx', label: 'Z-X', title: 'Z = Jump, X = Pogo, Space = Raygun' }
+	];
 
 	onMount(() => {
 		if (!canvasEl) return;
@@ -74,11 +91,11 @@
 								</p>
 							{:else if store.connected && !store.allPlayersReady}
 								<p class="ega-text-yellow">
-									ASSETS LOADED. ALL RACERS MUST PRESS [ F5 - READY UP ] ({store.readyCount}/{store.players.length} READY).
+									ASSETS LOADED. ALL RACERS MUST PRESS [ {store.lobbyHotkeys.readyLabel} - READY UP ] ({store.readyCount}/{store.players.length} READY).
 								</p>
 							{:else}
 								<p class="ega-text-green">
-									{store.connected ? 'ALL RACERS READY.' : 'ASSETS READY.'} CLICK [ BOOT KEEN{store.episode}.EXE ] OR [ F10 - START RACE ].
+									{store.connected ? 'ALL RACERS READY.' : 'ASSETS READY.'} CLICK [ BOOT KEEN{store.episode}.EXE ] OR [ {store.lobbyHotkeys.startLabel} - START RACE ].
 								</p>
 							{/if}
 						</div>
@@ -96,9 +113,43 @@
 			{/if}
 		</div>
 
-		<div class="controls-hint">
-			<span>KEYS: ARROWS = MOVE | CTRL = JUMP | ALT = POGO | SPACE = RAYGUN | ESC = MENU</span>
+		<div class="controls-bar">
+			<div class="controls-hint">
+				<span class="os-badge">[{store.osBadge}]</span>
+				<span>
+					MOVE: <strong class="key-cap">{moveLabel}</strong> | JUMP:
+					<strong class="key-cap">{jumpLabel}</strong> | POGO:
+					<strong class="key-cap">{pogoLabel}</strong> | RAYGUN:
+					<strong class="key-cap">{fireLabel}</strong> | STATUS:
+					<strong class="key-cap">{statusLabel}</strong> | MENU:
+					<strong class="key-cap">{menuLabel}</strong>
+				</span>
+			</div>
+
+			<div class="preset-row">
+				<span class="preset-label">KEYMAP:</span>
+				{#each PRESET_OPTIONS as opt (opt.id)}
+					<button
+						type="button"
+						class="dos-btn preset-btn"
+						class:dos-btn--active={store.controlMode === opt.id}
+						title={opt.title}
+						onclick={() => void store.selectControlPreset(opt.id)}
+					>
+						[ {opt.label} ]
+					</button>
+				{/each}
+				{#if store.controlMode === 'custom'}
+					<span class="custom-badge">[ CUSTOM ]</span>
+				{/if}
+			</div>
 		</div>
+
+		{#if store.hasMacCtrlConflict}
+			<div class="macos-warning">
+				[!] MACOS WARNING: CTRL + ARROWS SWITCHES MISSION CONTROL DESKTOPS — SELECT [ MACOS ] OR [ Z-X ] PRESET.
+			</div>
+		{/if}
 	</div>
 </section>
 
@@ -152,10 +203,70 @@
 		margin-top: 4px;
 	}
 
-	.controls-hint {
+	.controls-bar {
 		margin-top: 8px;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 6px 8px;
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-dgrey);
+	}
+
+	.controls-hint {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
 		font-size: 12px;
 		color: var(--ega-lgrey);
+	}
+
+	.os-badge {
+		color: var(--ega-lcyan);
+		font-weight: 700;
+	}
+
+	.key-cap {
+		color: var(--ega-yellow);
+		font-weight: 700;
+	}
+
+	.preset-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.preset-label {
+		font-size: 11px;
+		color: var(--ega-lgrey);
+		margin-right: 2px;
+	}
+
+	.preset-btn {
+		padding: 2px 6px;
+		font-size: 11px;
+	}
+
+	.custom-badge {
+		font-size: 11px;
+		color: var(--ega-lgreen);
+		font-weight: 700;
+		padding: 0 4px;
+	}
+
+	.macos-warning {
+		margin-top: 6px;
+		padding: 5px 8px;
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--ega-yellow);
+		background-color: var(--ega-brown);
+		border: 2px solid var(--ega-yellow);
 		text-align: center;
 	}
 </style>

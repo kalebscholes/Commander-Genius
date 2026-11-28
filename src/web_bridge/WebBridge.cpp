@@ -4,6 +4,7 @@
 #include "engine/core/CMap.h"
 #include "graphics/GsGraphics.h"
 #include "graphics/GsSprite.h"
+#include <base/CInput.h>
 #include <base/video/CVideoDriver.h>
 
 #include <algorithm>
@@ -29,8 +30,40 @@ namespace
         0,   // score
         3,   // lives
         0u,  // scoreboard_seq
-        -1   // last_completed_level
+        -1,  // last_completed_level
+        0u   // controls_seq
     };
+
+    struct ControlsCallbackRegistrar
+    {
+        ControlsCallbackRegistrar()
+        {
+            CInput::setControlsChangedCallback(&WebBridge::notifyControlsChanged);
+        }
+    };
+    ControlsCallbackRegistrar g_controls_callback_registrar;
+
+    SDL_Keycode getPresetFallbackKeysym(int preset, int command)
+    {
+        switch (command)
+        {
+            case IC_LEFT:   return SDLK_LEFT;
+            case IC_RIGHT:  return SDLK_RIGHT;
+            case IC_UP:     return SDLK_UP;
+            case IC_DOWN:   return SDLK_DOWN;
+            case IC_JUMP:
+                if (preset == 1) return SDLK_LSHIFT;
+                if (preset == 2) return SDLK_z;
+                return SDLK_LCTRL;
+            case IC_POGO:
+                if (preset == 2) return SDLK_x;
+                return SDLK_LALT;
+            case IC_FIRE:   return SDLK_SPACE;
+            case IC_STATUS: return SDLK_RETURN;
+            case IC_BACK:   return SDLK_ESCAPE;
+            default:        return SDLK_UNKNOWN;
+        }
+    }
 
     struct GhostAppearance
     {
@@ -234,6 +267,32 @@ CG_WEB_EXPORT void launch_vorticon_episode(int episode)
     }
 }
 
+CG_WEB_EXPORT void set_control_preset(int preset, int apply_now)
+{
+    const int clamped = std::clamp(preset, 0, 2);
+    CInput::setControlsChangedCallback(&WebBridge::notifyControlsChanged);
+    CInput::setDefaultControlPreset(clamped);
+
+    if (apply_now != 0 && CInput::isInitialized())
+    {
+        gInput.applyControlPreset(0, clamped);
+        gInput.saveControlconfig("");
+    }
+    else
+    {
+        g_telemetry.controls_seq++;
+    }
+}
+
+CG_WEB_EXPORT int32_t get_control_keysym(int command)
+{
+    if (CInput::isInitialized())
+    {
+        return static_cast<int32_t>(gInput.getKeyboardCommand(0, command));
+    }
+    return static_cast<int32_t>(getPresetFallbackKeysym(CInput::getDefaultControlPreset(), command));
+}
+
 } // extern "C"
 
 namespace WebBridge
@@ -391,6 +450,11 @@ void notifyScoreboardEvent(int completed_level, int score, bool is_game_over)
         g_telemetry.items_mask |= (1u << 5);
     }
     g_telemetry.scoreboard_seq++;
+}
+
+void notifyControlsChanged()
+{
+    g_telemetry.controls_seq++;
 }
 
 } // namespace WebBridge

@@ -71,7 +71,7 @@ void CGUIInputText::processLogic()
             }
 
             if(gInput.getPressedKey(KENTER) ||
-               gInput.getPressedCommand(IC_JUMP) ||
+               (!gInput.getPressedIsTypingKey() && gInput.getPressedCommand(IC_JUMP)) ||
                gInput.getPressedCommand(IC_STATUS) )
             {
                 activateFunction();

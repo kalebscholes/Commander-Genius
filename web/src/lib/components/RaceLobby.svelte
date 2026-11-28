@@ -38,10 +38,29 @@
 	}
 
 	function handleWindowKeydown(e: KeyboardEvent) {
-		if (e.key === 'F5' && store.connected) {
+		const target = e.target as HTMLElement | null;
+		const isEditable =
+			target instanceof HTMLInputElement ||
+			target instanceof HTMLTextAreaElement ||
+			target instanceof HTMLSelectElement ||
+			Boolean(target?.isContentEditable);
+		if (isEditable) return;
+
+		const isCanvasRacing =
+			typeof document !== 'undefined' &&
+			document.activeElement?.id === 'canvas' &&
+			store.status === 'racing';
+
+		const isReadyShortcut =
+			e.key === 'F5' || (!isCanvasRacing && e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyR');
+		const isStartShortcut =
+			e.key === 'F10' ||
+			(!isCanvasRacing && e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyS');
+
+		if (isReadyShortcut && store.connected) {
 			e.preventDefault();
 			store.toggleReady();
-		} else if (e.key === 'F10' && store.isHost && store.hasEpisodeAssets && store.allPlayersReady) {
+		} else if (isStartShortcut && store.isHost && store.hasEpisodeAssets && store.allPlayersReady) {
 			e.preventDefault();
 			store.startRace(3);
 		}
@@ -217,9 +236,12 @@
 				class="dos-btn"
 				class:dos-btn--active={Boolean(store.selfPlayer?.ready)}
 				disabled={!store.connected}
+				title={store.lobbyHotkeys.readyTooltip}
 				onclick={() => store.toggleReady()}
 			>
-				{store.selfPlayer?.ready ? '[ F5 - UNREADY ]' : '[ F5 - READY UP ]'}
+				{store.selfPlayer?.ready
+					? `[ ${store.lobbyHotkeys.readyLabel} - UNREADY ]`
+					: `[ ${store.lobbyHotkeys.readyLabel} - READY UP ]`}
 			</button>
 
 			{#if store.isHost}
@@ -233,12 +255,13 @@
 						type="button"
 						class="dos-btn dos-btn--danger"
 						disabled={!store.hasEpisodeAssets || !store.allPlayersReady}
+						title={store.lobbyHotkeys.startTooltip}
 						onclick={() => store.startRace(3)}
 					>
 						{#if !store.allPlayersReady}
 							[ WAIT FOR READY ({store.readyCount}/{store.players.length}) ]
 						{:else}
-							[ F10 - START RACE ]
+							[ {store.lobbyHotkeys.startLabel} - START RACE ]
 						{/if}
 					</button>
 				</div>

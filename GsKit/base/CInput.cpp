@@ -28,8 +28,48 @@
 #endif
 
 
+namespace
+{
+    bool sInputInitialized = false;
+    int sDefaultControlPreset = 0; // 0 = Classic DOS, 1 = macOS (Shift/Opt/Space), 2 = Z-X Retro
+    void (*sControlsChangedCallback)() = nullptr;
+
+    void notifyControlsChanged()
+    {
+        if (sControlsChangedCallback)
+        {
+            sControlsChangedCallback();
+        }
+    }
+}
+
+bool CInput::isInitialized()
+{
+    return sInputInitialized;
+}
+
+void CInput::setDefaultControlPreset(int preset)
+{
+    if (preset < 0 || preset > 2)
+    {
+        preset = 0;
+    }
+    sDefaultControlPreset = preset;
+}
+
+int CInput::getDefaultControlPreset()
+{
+    return sDefaultControlPreset;
+}
+
+void CInput::setControlsChangedCallback(void (*callback)())
+{
+    sControlsChangedCallback = callback;
+}
+
 CInput::~CInput()
 {
+    sInputInitialized = false;
     SDL_DestroySemaphore(mpPollSem);
 }
 
@@ -53,7 +93,8 @@ CInput::CInput()
 #endif
 
     mpPollSem = SDL_CreateSemaphore(1);
-
+    sInputInitialized = true;
+    notifyControlsChanged();
 }
 
 
@@ -133,9 +174,27 @@ void CInput::resetControls(const int player)
     curInput[IC_LOWERLEFT].keysym = SDLK_END;
     curInput[IC_LOWERRIGHT].keysym = SDLK_PAGEDOWN;
 
-    curInput[IC_JUMP].keysym = SDLK_LCTRL;
-    curInput[IC_POGO].keysym = SDLK_LALT;
-    curInput[IC_FIRE].keysym = SDLK_SPACE;
+    if (sDefaultControlPreset == 1)
+    {
+        // macOS-safe defaults: avoids Ctrl + Arrow Mission Control desktop switching
+        curInput[IC_JUMP].keysym = SDLK_LSHIFT;
+        curInput[IC_POGO].keysym = SDLK_LALT;
+        curInput[IC_FIRE].keysym = SDLK_SPACE;
+    }
+    else if (sDefaultControlPreset == 2)
+    {
+        // Retro Z/X/Space layout
+        curInput[IC_JUMP].keysym = SDLK_z;
+        curInput[IC_POGO].keysym = SDLK_x;
+        curInput[IC_FIRE].keysym = SDLK_SPACE;
+    }
+    else
+    {
+        // Classic DOS defaults
+        curInput[IC_JUMP].keysym = SDLK_LCTRL;
+        curInput[IC_POGO].keysym = SDLK_LALT;
+        curInput[IC_FIRE].keysym = SDLK_SPACE;
+    }
     curInput[IC_RUN].keysym = SDLK_UNKNOWN;
 
     curInput[IC_STATUS].keysym = SDLK_RETURN;
@@ -218,6 +277,81 @@ void CInput::resetControls(const int player)
 #endif
 
     setTwoButtonFiring(player, false);
+    if (sInputInitialized)
+    {
+        notifyControlsChanged();
+    }
+}
+
+void CInput::setKeyboardCommand(const int player, const int command, const SDL_Keycode keysym)
+{
+    if (player < 0 || player >= NUM_INPUTS || command < 0 || command >= MAX_COMMANDS)
+    {
+        return;
+    }
+
+    auto &cmd = mInputCommands[player][command];
+    cmd.joyeventtype = static_cast<unsigned int>(EType::KEYBOARD);
+    cmd.keysym = keysym;
+    cmd.active = false;
+    cmd.lastactive = false;
+    cmd.firsttimeactive = false;
+}
+
+SDL_Keycode CInput::getKeyboardCommand(const int player, const int command) const
+{
+    if (player < 0 || player >= NUM_INPUTS || command < 0 || command >= MAX_COMMANDS)
+    {
+        return SDLK_UNKNOWN;
+    }
+
+    const auto &cmd = mInputCommands[player][command];
+    if (cmd.joyeventtype != static_cast<unsigned int>(EType::KEYBOARD))
+    {
+        return SDLK_UNKNOWN;
+    }
+    return cmd.keysym;
+}
+
+void CInput::applyControlPreset(const int player, const int preset)
+{
+    if (player < 0 || player >= NUM_INPUTS)
+    {
+        return;
+    }
+
+    setDefaultControlPreset(preset);
+
+    setKeyboardCommand(player, IC_LEFT, SDLK_LEFT);
+    setKeyboardCommand(player, IC_RIGHT, SDLK_RIGHT);
+    setKeyboardCommand(player, IC_UP, SDLK_UP);
+    setKeyboardCommand(player, IC_DOWN, SDLK_DOWN);
+    setKeyboardCommand(player, IC_STATUS, SDLK_RETURN);
+    setKeyboardCommand(player, IC_BACK, SDLK_ESCAPE);
+
+    if (sDefaultControlPreset == 1)
+    {
+        // macOS-safe defaults: Shift = Jump, Option (Alt) = Pogo, Space = Raygun
+        setKeyboardCommand(player, IC_JUMP, SDLK_LSHIFT);
+        setKeyboardCommand(player, IC_POGO, SDLK_LALT);
+        setKeyboardCommand(player, IC_FIRE, SDLK_SPACE);
+    }
+    else if (sDefaultControlPreset == 2)
+    {
+        // Retro Z/X/Space layout
+        setKeyboardCommand(player, IC_JUMP, SDLK_z);
+        setKeyboardCommand(player, IC_POGO, SDLK_x);
+        setKeyboardCommand(player, IC_FIRE, SDLK_SPACE);
+    }
+    else
+    {
+        // Classic DOS defaults
+        setKeyboardCommand(player, IC_JUMP, SDLK_LCTRL);
+        setKeyboardCommand(player, IC_POGO, SDLK_LALT);
+        setKeyboardCommand(player, IC_FIRE, SDLK_SPACE);
+    }
+
+    notifyControlsChanged();
 }
 
 
@@ -387,6 +521,11 @@ void CInput::loadControlconfig(const std::string &presetName)
         for(size_t c=0 ; c< NUM_INPUTS ; c++)
             resetControls(int(c));
     }
+
+    if (sInputInitialized)
+    {
+        notifyControlsChanged();
+    }
 }
 
 /**
@@ -443,6 +582,7 @@ void CInput::saveControlconfig(const std::string &presetName)
     Configuration.saveCfgFile();
 
     gLogging << "Just saved the config file!" << CLogFile::endl;
+    notifyControlsChanged();
 }
 
 /**

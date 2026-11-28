@@ -1,5 +1,6 @@
 import { unzipSync } from 'fflate';
 import type { VorticonEpisode } from '../net/protocol';
+import { INP_CMD, type ActiveKeybindings } from '../input/keybindings';
 
 export interface TelemetrySnapshot {
 	episode: number;
@@ -18,6 +19,7 @@ export interface TelemetrySnapshot {
 	lives: number;
 	scoreboardSeq: number;
 	lastCompletedLevel: number;
+	controlsSeq: number;
 }
 
 export interface DetectedEpisodes {
@@ -83,6 +85,8 @@ export class KeenWasmBridge {
 		null;
 	private fnFreezeCountdown: ((seconds: number, seed: number) => void) | null = null;
 	private fnLaunchEpisode: ((episode: number) => void) | null = null;
+	private fnSetControlPreset: ((preset: number, applyNow: number) => void) | null = null;
+	private fnGetControlKeysym: ((command: number) => number) | null = null;
 
 	private onRuntimeError: ((source: 'WASM' | 'VFS', message: string) => void) | null = null;
 
@@ -171,6 +175,13 @@ export class KeenWasmBridge {
 		this.fnLaunchEpisode = mod.cwrap('launch_vorticon_episode', null, ['number']) as (
 			episode: number
 		) => void;
+		this.fnSetControlPreset = mod.cwrap('set_control_preset', null, ['number', 'number']) as (
+			preset: number,
+			applyNow: number
+		) => void;
+		this.fnGetControlKeysym = mod.cwrap('get_control_keysym', 'number', ['number']) as (
+			command: number
+		) => number;
 	}
 
 	private async mountStorage(mod: CGeniusModule): Promise<void> {
@@ -364,7 +375,30 @@ export class KeenWasmBridge {
 			score: i32[base + 12],
 			lives: i32[base + 13],
 			scoreboardSeq: u32[base + 14],
-			lastCompletedLevel: i32[base + 15]
+			lastCompletedLevel: i32[base + 15],
+			controlsSeq: u32[base + 16]
+		};
+	}
+
+	async setControlPreset(presetCode: number, applyNow: boolean): Promise<void> {
+		this.fnSetControlPreset?.(presetCode, applyNow ? 1 : 0);
+		if (applyNow) {
+			await this.persistStorage();
+		}
+	}
+
+	readActiveKeybindings(): ActiveKeybindings | null {
+		if (!this.fnGetControlKeysym) return null;
+		return {
+			left: this.fnGetControlKeysym(INP_CMD.LEFT),
+			right: this.fnGetControlKeysym(INP_CMD.RIGHT),
+			up: this.fnGetControlKeysym(INP_CMD.UP),
+			down: this.fnGetControlKeysym(INP_CMD.DOWN),
+			jump: this.fnGetControlKeysym(INP_CMD.JUMP),
+			pogo: this.fnGetControlKeysym(INP_CMD.POGO),
+			fire: this.fnGetControlKeysym(INP_CMD.FIRE),
+			status: this.fnGetControlKeysym(INP_CMD.STATUS),
+			back: this.fnGetControlKeysym(INP_CMD.BACK)
 		};
 	}
 

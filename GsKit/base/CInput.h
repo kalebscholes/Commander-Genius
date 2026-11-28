@@ -277,6 +277,15 @@ public:
     void loadControlconfig(const std::string &presetName);
     void resetControls(int player);
 
+    static bool isInitialized();
+    static void setDefaultControlPreset(int preset);
+    static int getDefaultControlPreset();
+    static void setControlsChangedCallback(void (*callback)());
+
+    void applyControlPreset(int player, int preset);
+    void setKeyboardCommand(int player, int command, SDL_Keycode keysym);
+    SDL_Keycode getKeyboardCommand(int player, int command) const;
+
     void openJoyAndPrintStats(const int idx);
     void enableJoysticks();
     bool startJoyDriver();

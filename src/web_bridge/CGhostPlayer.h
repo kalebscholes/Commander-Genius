@@ -62,4 +62,5 @@ namespace WebBridge
 
     void notifyLevelStartFromGame(int level_id);
     void notifyScoreboardEvent(int completed_level, int score, bool is_game_over);
+    void notifyControlsChanged();
 }
