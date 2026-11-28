@@ -37,7 +37,13 @@
 	async function copyInviteLink() {
 		if (typeof window === 'undefined') return;
 		try {
-			await navigator.clipboard.writeText(window.location.href);
+			const inviteUrl = new URL(
+				`/race/${encodeURIComponent(store.roomId || 'KEEN01')}`,
+				window.location.origin
+			);
+			inviteUrl.searchParams.set('ep', String(store.episode));
+			inviteUrl.searchParams.set('lvl', String(store.startLevel));
+			await navigator.clipboard.writeText(inviteUrl.toString());
 			copied = true;
 			setTimeout(() => (copied = false), 1500);
 		} catch {

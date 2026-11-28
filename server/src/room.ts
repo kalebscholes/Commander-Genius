@@ -128,6 +128,19 @@ export class RaceRoom {
     return this.peers.size === 0;
   }
 
+  getSummary() {
+    return {
+      exists: true,
+      roomId: this.roomId,
+      episode: this.episode,
+      difficulty: this.difficulty,
+      raceMode: this.raceMode,
+      startLevel: this.startLevel,
+      status: this.status,
+      playerCount: this.peers.size,
+    };
+  }
+
   private send(socket: WebSocket, msg: ServerMessage) {
     if (socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify(msg));

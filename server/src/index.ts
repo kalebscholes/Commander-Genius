@@ -91,6 +91,18 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  const roomApiMatch = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]{1,32})\/?$/);
+  if (req.method === "GET" && roomApiMatch) {
+    const roomId = roomApiMatch[1].toUpperCase();
+    const room = rooms.get(roomId);
+    if (!room) {
+      sendJson(res, 404, { exists: false, roomId });
+      return;
+    }
+    sendJson(res, 200, room.getSummary());
+    return;
+  }
+
   if (url.pathname === "/api/highscores") {
     if (req.method === "GET") {
       const epParam = url.searchParams.get("episode");

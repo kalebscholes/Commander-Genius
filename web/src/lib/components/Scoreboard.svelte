@@ -254,6 +254,9 @@
 							<td class="racer-cell">
 								<span style="color: {hex}">[■]</span>
 								<span class="ega-text-white">{p.name}</span>
+								{#if isSelf}
+									<span class="you-tag">(YOU)</span>
+								{/if}
 								{#if isDnf}
 									<span class="dnf-badge">[DNF]</span>
 								{:else}
@@ -547,6 +550,13 @@
 
 	.racer-cell {
 		white-space: nowrap;
+	}
+
+	.you-tag {
+		margin-left: 4px;
+		font-size: 10px;
+		font-weight: 700;
+		color: var(--ega-lcyan);
 	}
 
 	.lives-tag {

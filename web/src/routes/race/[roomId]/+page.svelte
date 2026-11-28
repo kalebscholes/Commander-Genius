@@ -2,8 +2,10 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import type { PageProps } from './$types';
 	import { RaceStore } from '#lib/net/raceStore.svelte';
 	import type { VorticonEpisode } from '#lib/net/protocol';
+	import { DIFFICULTY_META, EPISODE_META, formatLevelName } from '#lib/theme/ega';
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
@@ -16,13 +18,39 @@
 	import PeerStageNotifications from '#lib/components/PeerStageNotifications.svelte';
 	import DropOutModal from '#lib/components/DropOutModal.svelte';
 
+	let { data }: PageProps = $props();
+
 	const store = new RaceStore();
 	let configOpen = $state(false);
 	let highScoresOpen = $state(false);
 	let dropOutModalOpen = $state(false);
 	let allowLeaveNavigation = $state(false);
 
-	const roomId = $derived((page.params.roomId ?? 'KEEN01').toUpperCase());
+	const roomId = $derived((page.params.roomId ?? data.roomId ?? 'KEEN01').toUpperCase());
+
+	const ogMeta = $derived.by(() => {
+		if (!store.connected) {
+			return data.og;
+		}
+		const epMeta = EPISODE_META[store.episode];
+		const levelLabel = formatLevelName(store.episode, store.startLevel);
+		const diffLabel = DIFFICULTY_META[store.difficulty].label;
+		const modeLabel = store.raceMode === 'level_by_level' ? 'Level-by-Level' : 'Full Episode';
+		const count = store.players.length;
+		const title = `KEEN RACE [${roomId}] — ${epMeta.code}: ${epMeta.title} · ${levelLabel}`;
+		const description =
+			`Join Commander Genius Ghost Race room ${roomId} · ` +
+			`${epMeta.code} (${epMeta.title}) · ${levelLabel} · ${diffLabel} · ${modeLabel}` +
+			(count > 0 ? ` · ${count} racer${count === 1 ? '' : 's'} in room` : '');
+		const origin = typeof window !== 'undefined' ? window.location.origin : '';
+		return {
+			title,
+			description,
+			image: `${origin}/og-ep${store.episode}.png`,
+			imageAlt: `Commander Genius Ghost Race — ${epMeta.code}: ${epMeta.title}`,
+			url: data.og.url
+		};
+	});
 
 	function openDropOutModal() {
 		if (!store.canDropOut) return;
@@ -96,7 +124,21 @@
 </script>
 
 <svelte:head>
+	<title>{ogMeta.title}</title>
 	<meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="KEEN\RACE.EXE — Commander Genius" />
+	<meta property="og:title" content={ogMeta.title} />
+	<meta property="og:description" content={ogMeta.description} />
+	<meta property="og:url" content={ogMeta.url} />
+	<meta property="og:image" content={ogMeta.image} />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	<meta property="og:image:alt" content={ogMeta.imageAlt} />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content={ogMeta.title} />
+	<meta name="twitter:description" content={ogMeta.description} />
+	<meta name="twitter:image" content={ogMeta.image} />
 </svelte:head>
 
 <ConfigModal

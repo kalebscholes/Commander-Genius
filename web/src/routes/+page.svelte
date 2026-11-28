@@ -55,6 +55,28 @@
 	}
 </script>
 
+<svelte:head>
+	<title>KEEN\RACE.EXE — Commander Genius Vorticons Ghost Race</title>
+	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="KEEN\RACE.EXE — Commander Genius" />
+	<meta property="og:title" content="Commander Genius — Vorticons Ghost Race" />
+	<meta
+		property="og:description"
+		content="Real-time multiplayer Commander Keen Vorticons ghost racing & solo practice directly in your browser."
+	/>
+	<meta property="og:image" content="/og-ep1.png" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	<meta property="og:image:alt" content="Commander Genius Vorticons Ghost Race" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Commander Genius — Vorticons Ghost Race" />
+	<meta
+		name="twitter:description"
+		content="Real-time multiplayer Commander Keen Vorticons ghost racing & solo practice directly in your browser."
+	/>
+	<meta name="twitter:image" content="/og-ep1.png" />
+</svelte:head>
+
 <ConfigModal
 	open={configOpen}
 	onClose={() => (configOpen = false)}
