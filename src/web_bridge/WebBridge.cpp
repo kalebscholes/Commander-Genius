@@ -31,7 +31,8 @@ namespace
         3,   // lives
         0u,  // scoreboard_seq
         -1,  // last_completed_level
-        0u   // controls_seq
+        0u,  // controls_seq
+        0u   // is_paused
     };
 
     struct ControlsCallbackRegistrar
@@ -79,6 +80,8 @@ namespace
     bool g_pending_race_start = false;
     uint32_t g_pending_rng_seed = 0;
     int g_pending_start_level = 0;
+
+    bool g_pending_race_reset = false;
 
     bool g_pending_episode_launch = false;
     int g_pending_episode = 0;
@@ -258,6 +261,15 @@ CG_WEB_EXPORT void freeze_for_countdown(int seconds, uint32_t rng_seed)
     g_telemetry.countdown_ms_remaining = std::max(0, seconds) * 1000;
 }
 
+CG_WEB_EXPORT void reset_race_to_lobby()
+{
+    g_pending_race_start = false;
+    g_pending_race_reset = true;
+    g_ghosts.clear();
+    g_telemetry.countdown_ms_remaining = 0;
+    WebBridge::clearGameplayState();
+}
+
 CG_WEB_EXPORT void launch_vorticon_episode(int episode)
 {
     if (episode >= 1 && episode <= 3)
@@ -326,7 +338,13 @@ void publishLocalState(int episode,
 void clearGameplayState()
 {
     g_telemetry.level_id = -1;
+    g_telemetry.completed_levels_mask = 0u;
+    g_telemetry.items_mask = 0u;
+    g_telemetry.score = 0;
+    g_telemetry.lives = 3;
     g_telemetry.in_gameplay = 0u;
+    g_telemetry.is_paused = 0u;
+    g_telemetry.last_completed_level = -1;
 }
 
 void tickCountdown(float delta_ms)
@@ -425,6 +443,15 @@ bool consumePendingRaceStart(uint32_t &out_seed, int &out_start_level)
     return true;
 }
 
+bool consumePendingRaceReset()
+{
+    if (!g_pending_race_reset)
+        return false;
+
+    g_pending_race_reset = false;
+    return true;
+}
+
 bool consumePendingEpisodeLaunch(int &out_episode)
 {
     if (!g_pending_episode_launch)
@@ -433,6 +460,11 @@ bool consumePendingEpisodeLaunch(int &out_episode)
     g_pending_episode_launch = false;
     out_episode = g_pending_episode;
     return true;
+}
+
+void setPausedState(bool paused)
+{
+    g_telemetry.is_paused = paused ? 1u : 0u;
 }
 
 void notifyLevelStartFromGame(int level_id)

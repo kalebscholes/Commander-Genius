@@ -4,6 +4,7 @@
 	import { RaceStore } from '#lib/net/raceStore.svelte';
 	import type { VorticonEpisode } from '#lib/net/protocol';
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
+	import ConfigModal from '#lib/components/ConfigModal.svelte';
 	import RaceLobby from '#lib/components/RaceLobby.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
 	import SplitsHud from '#lib/components/SplitsHud.svelte';
@@ -11,6 +12,7 @@
 	import DosErrorModal from '#lib/components/DosErrorModal.svelte';
 
 	const store = new RaceStore();
+	let configOpen = $state(false);
 
 	const roomId = $derived((page.params.roomId ?? 'KEEN01').toUpperCase());
 
@@ -41,11 +43,23 @@
 	});
 </script>
 
+<ConfigModal
+	open={configOpen}
+	onClose={() => (configOpen = false)}
+	{store}
+	selectedEpisode={store.episode}
+/>
+
 <div class="race-shell">
 	<header class="dos-window topbar">
 		<div class="dos-titlebar">
 			<span>C:\KEEN\RACE&gt; ROOM: {roomId} <span class="dos-cursor"></span></span>
-			<a href="/" class="exit-link">[ ESC: EXIT TO DOS ]</a>
+			<div class="topbar-actions">
+				<button type="button" class="dos-btn config-btn" onclick={() => (configOpen = true)}>
+					[ CONFIG / ASSETS ]
+				</button>
+				<a href="/" class="exit-link">[ ESC: EXIT TO DOS ]</a>
+			</div>
 		</div>
 	</header>
 
@@ -53,14 +67,19 @@
 
 	<div class="race-grid">
 		<div class="main-col">
-			<AssetDropzone {store} />
-			<GameCanvas {store} />
-			<Scoreboard {store} />
+			{#if store.assetsInitialized && !store.hasEpisodeAssets}
+				<AssetDropzone {store} selectedEpisode={store.episode} />
+			{/if}
+			<GameCanvas {store} onOpenConfig={() => (configOpen = true)} />
 		</div>
 
 		<div class="side-col">
 			<SplitsHud {store} />
-			<RaceLobby {store} />
+			{#if store.showLiveScoreboard}
+				<Scoreboard {store} />
+			{:else}
+				<RaceLobby {store} />
+			{/if}
 		</div>
 	</div>
 </div>
@@ -73,6 +92,17 @@
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
+	}
+
+	.topbar-actions {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.config-btn {
+		padding: 1px 8px;
+		font-size: 11px;
 	}
 
 	.exit-link {

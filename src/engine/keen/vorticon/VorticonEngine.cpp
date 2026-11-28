@@ -72,12 +72,27 @@ namespace
 
 void VorticonEngine::ponder(const float deltaT)
 {
+    if(WebBridge::consumePendingRaceReset())
+    {
+        mpInfoScene = nullptr;
+        gBehaviorEngine.setPause(false);
+        gMenuController.lock(false);
+        gMenuController.hide(false);
+        gMenuController.clearMenuStack();
+        WebBridge::clearGameplayState();
+        if(mOpenedGamePlay)
+        {
+            gEventManager.add( new GMSwitchToPassiveMode() );
+        }
+    }
+
     uint32_t raceSeed = 0;
     int startLevel = 0;
     if(WebBridge::consumePendingRaceStart(raceSeed, startLevel))
     {
         std::srand(raceSeed);
         mpInfoScene = nullptr;
+        gBehaviorEngine.setPause(false);
         gMenuController.lock(false);
         gMenuController.hide(false);
         gMenuController.clearMenuStack();
@@ -86,6 +101,15 @@ void VorticonEngine::ponder(const float deltaT)
         const int targetLevel = (startLevel >= 1 && startLevel <= 16) ? startLevel : WORLD_MAP_LEVEL_VORTICON;
         g_bridge_initiated_playgame = true;
         gEventManager.add( new GMSwitchToPlayGameMode(mEp, mDataPath, targetLevel) );
+    }
+
+    if(gMenuController.active() || gBehaviorEngine.paused())
+    {
+        WebBridge::setPausedState(true);
+    }
+    else if(!mOpenedGamePlay)
+    {
+        WebBridge::setPausedState(false);
     }
 
     if( mpInfoScene )

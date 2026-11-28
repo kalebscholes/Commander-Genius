@@ -55,6 +55,9 @@ interface PeerEntry {
   connId: string;
   socket: WebSocket;
   player: PlayerSnapshot;
+  activeStageId: number;
+  stageEnteredAt: number | null;
+  stageEnteredScore: number;
 }
 
 export class RaceRoom {
@@ -98,6 +101,22 @@ export class RaceRoom {
     return Array.from(this.peers.values(), (p) => p.player);
   }
 
+  private clearAllPeerRunState() {
+    for (const entry of this.peers.values()) {
+      entry.player.ready = false;
+      entry.player.levelId = -1;
+      entry.player.completedMask = 0;
+      entry.player.itemsMask = 0;
+      entry.player.score = 0;
+      entry.player.lives = 3;
+      entry.player.levelSplits = {};
+      entry.player.finishedMs = null;
+      entry.activeStageId = 0;
+      entry.stageEnteredAt = null;
+      entry.stageEnteredScore = 0;
+    }
+  }
+
   addPeer(socket: WebSocket): string {
     const connId = randomUUID();
     const playerId = this.nextPlayerId++;
@@ -119,7 +138,14 @@ export class RaceRoom {
       finishedMs: null,
     };
 
-    this.peers.set(connId, { connId, socket, player });
+    this.peers.set(connId, {
+      connId,
+      socket,
+      player,
+      activeStageId: 0,
+      stageEnteredAt: null,
+      stageEnteredScore: 0,
+    });
     if (this.hostId === 0) {
       this.hostId = playerId;
     }
@@ -193,6 +219,7 @@ export class RaceRoom {
         if (player.playerId !== this.hostId) return;
         if (msg.episode === 1 || msg.episode === 2 || msg.episode === 3) {
           this.episode = msg.episode;
+          this.clearAllPeerRunState();
           this.broadcast({ type: "episode_changed", episode: this.episode });
         }
         break;
@@ -206,6 +233,7 @@ export class RaceRoom {
             this.raceMode === "level_by_level"
               ? clampStartLevel(this.startLevel || 1, this.raceMode)
               : 0;
+          this.clearAllPeerRunState();
           this.broadcast({
             type: "race_mode_changed",
             raceMode: this.raceMode,
@@ -263,8 +291,20 @@ export class RaceRoom {
           entry.player.itemsMask = 0;
           entry.player.score = 0;
           entry.player.lives = 3;
-          entry.player.levelSplits = {};
           entry.player.finishedMs = null;
+
+          if (this.raceMode === "level_by_level") {
+            // Keep previously completed stages in this session, only clearing target stage if replayed
+            const preserved: Record<number, LevelSplit> = { ...entry.player.levelSplits };
+            delete preserved[this.startLevel];
+            entry.player.levelSplits = preserved;
+          } else {
+            entry.player.levelSplits = {};
+          }
+
+          entry.activeStageId = this.startLevel >= 1 ? this.startLevel : 0;
+          entry.stageEnteredAt = this.startLevel >= 1 ? this.raceStartAt : null;
+          entry.stageEnteredScore = 0;
         }
 
         this.broadcast({
@@ -284,21 +324,17 @@ export class RaceRoom {
         this.status = "lobby";
         this.raceStartAt = null;
         this.rngSeed = null;
-        for (const entry of this.peers.values()) {
-          entry.player.ready = false;
-          entry.player.levelId = -1;
-          entry.player.completedMask = 0;
-          entry.player.itemsMask = 0;
-          entry.player.score = 0;
-          entry.player.lives = 3;
-          entry.player.levelSplits = {};
-          entry.player.finishedMs = null;
-        }
+        this.clearAllPeerRunState();
         this.broadcast({ type: "race_reset" });
         break;
       }
 
       case "telemetry": {
+        // Ignore stale in-flight telemetry once the room has been reset to lobby
+        if (this.status === "lobby" || this.raceStartAt === null) {
+          break;
+        }
+
         this.broadcast(
           {
             type: "peer_telemetry",
@@ -312,17 +348,54 @@ export class RaceRoom {
           connId
         );
 
-        const elapsedMs =
-          this.raceStartAt !== null ? Math.max(0, Date.now() - this.raceStartAt) : 0;
+        const now = Date.now();
+        const elapsedMs = Math.max(0, now - this.raceStartAt);
+        const safeScore = Number.isFinite(msg.score)
+          ? Math.max(0, Math.round(msg.score))
+          : player.score;
+        const safeLives = Number.isFinite(msg.lives) ? Math.round(msg.lives) : player.lives;
 
-        // Detect newly completed stages and capture per-stage time & score splits
+        // Track when a player enters a new stage so we can compute individual level time & score delta
+        if (msg.levelId >= 1 && msg.levelId <= 16 && msg.levelId !== peer.activeStageId) {
+          peer.activeStageId = msg.levelId;
+          peer.stageEnteredAt = Math.max(now, this.raceStartAt);
+          peer.stageEnteredScore = safeScore;
+        } else if (msg.levelId === 0) {
+          peer.activeStageId = 0;
+        }
+
+        // Detect newly completed stages and capture per-stage duration, cumulative split, and score delta
         const newlyCompleted = msg.completedMask & ~player.completedMask;
         let splitsChanged = false;
         if (newlyCompleted !== 0) {
           const nextSplits: Record<number, LevelSplit> = { ...player.levelSplits };
           for (let lvl = 1; lvl <= 16; lvl++) {
             if ((newlyCompleted & (1 << lvl)) !== 0 && !nextSplits[lvl]) {
-              nextSplits[lvl] = { timeMs: elapsedMs, score: msg.score };
+              let durationMs: number;
+              let splitTimeMs: number;
+              let scoreDelta: number;
+
+              if (this.raceMode === "level_by_level") {
+                const priorAccumMs = Object.values(nextSplits).reduce(
+                  (acc, sp) => acc + sp.durationMs,
+                  0
+                );
+                durationMs = elapsedMs;
+                splitTimeMs = priorAccumMs + durationMs;
+                scoreDelta = safeScore;
+              } else {
+                const enteredAt = peer.stageEnteredAt ?? this.raceStartAt;
+                durationMs = Math.max(0, now - enteredAt);
+                splitTimeMs = elapsedMs;
+                scoreDelta = Math.max(0, safeScore - peer.stageEnteredScore);
+              }
+
+              nextSplits[lvl] = {
+                timeMs: splitTimeMs,
+                durationMs,
+                score: safeScore,
+                scoreDelta,
+              };
               splitsChanged = true;
             }
           }
@@ -339,17 +412,10 @@ export class RaceRoom {
           (msg.completedMask & (1 << this.startLevel)) !== 0;
 
         let finishedJustNow = false;
-        if (
-          (episodeFinished || stageFinished) &&
-          player.finishedMs === null &&
-          this.raceStartAt !== null
-        ) {
+        if ((episodeFinished || stageFinished) && player.finishedMs === null) {
           player.finishedMs = elapsedMs;
           finishedJustNow = true;
         }
-
-        const safeScore = Number.isFinite(msg.score) ? Math.max(0, Math.round(msg.score)) : player.score;
-        const safeLives = Number.isFinite(msg.lives) ? Math.round(msg.lives) : player.lives;
 
         if (
           player.levelId !== msg.levelId ||

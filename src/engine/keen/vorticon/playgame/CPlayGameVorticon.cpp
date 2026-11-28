@@ -413,6 +413,15 @@ void CPlayGameVorticon::_ponder(const float deltaT)
         }
     }
 
+    if(mMessageBoxes.empty())
+    {
+        mUserPausedDialog = false;
+    }
+
+    WebBridge::setPausedState(
+        gMenuController.active() || gBehaviorEngine.paused() || mUserPausedDialog
+    );
+
     if(!m_Player.empty())
     {
         const CPlayer &p0 = m_Player[0];
@@ -680,6 +689,7 @@ void CPlayGameVorticon::handleFKeys()
         gAudio.playSound(int(GameSound::GUN_CLICK), SoundPlayMode::PLAY_FORCE);
         std::unique_ptr<CMessageBoxVort> msg( new CMessageBoxVort("Game Paused") );
         mMessageBoxes.push_back(move(msg));
+        mUserPausedDialog = true;
     }
 
     if(m_Player.empty())

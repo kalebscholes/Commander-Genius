@@ -78,6 +78,12 @@
 	</div>
 
 	<div class="dos-body lobby-stack">
+		{#if store.isPaused}
+			<div class="paused-banner">
+				[ GAME PAUSED — CLOSE IN-GAME MENU / RESUME TO RETURN TO LIVE SCOREBOARD ]
+			</div>
+		{/if}
+
 		{#if store.connectionError}
 			<div class="ega-text-red">&gt; {store.connectionError}</div>
 		{/if}
@@ -275,6 +281,16 @@
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
+	}
+
+	.paused-banner {
+		padding: 6px 8px;
+		background-color: var(--ega-brown);
+		border: 2px solid var(--ega-yellow);
+		color: var(--ega-yellow);
+		font-size: 11px;
+		font-weight: 700;
+		text-align: center;
 	}
 
 	.row-split {

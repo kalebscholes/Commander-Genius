@@ -1,6 +1,13 @@
 import { unzipSync } from 'fflate';
 import type { VorticonEpisode } from '../net/protocol';
 import { INP_CMD, type ActiveKeybindings } from '../input/keybindings';
+import {
+	detectEpisodeFromFilename,
+	type AssetFileEntry,
+	type DetectedEpisodes
+} from '../assets/assetUtils';
+
+export type { DetectedEpisodes, AssetFileEntry };
 
 export interface TelemetrySnapshot {
 	episode: number;
@@ -20,12 +27,7 @@ export interface TelemetrySnapshot {
 	scoreboardSeq: number;
 	lastCompletedLevel: number;
 	controlsSeq: number;
-}
-
-export interface DetectedEpisodes {
-	1: boolean;
-	2: boolean;
-	3: boolean;
+	isPaused: boolean;
 }
 
 interface EmscriptenFS {
@@ -33,6 +35,7 @@ interface EmscriptenFS {
 	mount(type: unknown, opts: Record<string, unknown>, mountpoint: string): void;
 	syncfs(populate: boolean, callback: (err: unknown) => void): void;
 	writeFile(path: string, data: Uint8Array): void;
+	readFile(path: string): Uint8Array;
 	readdir(path: string): string[];
 	stat(path: string): { mode: number };
 	unlink(path: string): void;
@@ -61,15 +64,6 @@ interface CGeniusModule {
 	): (...args: unknown[]) => unknown;
 }
 
-function detectEpisodeFromFilename(filename: string): VorticonEpisode | null {
-	const base = filename.split(/[\\/]/).pop()?.toLowerCase() ?? '';
-	if (!base) return null;
-	if (base === 'keen1.exe' || base.endsWith('.ck1') || base.includes('keen1')) return 1;
-	if (base === 'keen2.exe' || base.endsWith('.ck2') || base.includes('keen2')) return 2;
-	if (base === 'keen3.exe' || base.endsWith('.ck3') || base.includes('keen3')) return 3;
-	return null;
-}
-
 export class KeenWasmBridge {
 	private mod: CGeniusModule | null = null;
 	private telemetryPtr = 0;
@@ -84,6 +78,7 @@ export class KeenWasmBridge {
 	private fnStartRaceAtLevel: ((seconds: number, seed: number, startLevel: number) => void) | null =
 		null;
 	private fnFreezeCountdown: ((seconds: number, seed: number) => void) | null = null;
+	private fnResetRaceToLobby: (() => void) | null = null;
 	private fnLaunchEpisode: ((episode: number) => void) | null = null;
 	private fnSetControlPreset: ((preset: number, applyNow: number) => void) | null = null;
 	private fnGetControlKeysym: ((command: number) => number) | null = null;
@@ -172,6 +167,7 @@ export class KeenWasmBridge {
 			'number',
 			'number'
 		]) as (seconds: number, seed: number) => void;
+		this.fnResetRaceToLobby = mod.cwrap('reset_race_to_lobby', null, []) as () => void;
 		this.fnLaunchEpisode = mod.cwrap('launch_vorticon_episode', null, ['number']) as (
 			episode: number
 		) => void;
@@ -319,6 +315,52 @@ export class KeenWasmBridge {
 		};
 	}
 
+	async writeAssetEntries(
+		entries: AssetFileEntry[],
+		persist = true
+	): Promise<DetectedEpisodes> {
+		if (!this.mod) return { 1: false, 2: false, 3: false };
+		const FS = this.mod.FS;
+
+		for (const entry of entries) {
+			const targetDir = `/keen/games/keen${entry.episode}`;
+			FS.mkdirTree(targetDir);
+			FS.writeFile(`${targetDir}/${entry.filename.toLowerCase()}`, entry.data);
+		}
+
+		if (persist && entries.length > 0) {
+			await this.persistStorage();
+		}
+		return this.scanCachedEpisodes();
+	}
+
+	exportCachedAssetEntries(): AssetFileEntry[] {
+		if (!this.mod) return [];
+		const FS = this.mod.FS;
+		const out: AssetFileEntry[] = [];
+
+		for (const ep of [1, 2, 3] as VorticonEpisode[]) {
+			const dir = `/keen/games/keen${ep}`;
+			try {
+				for (const name of FS.readdir(dir)) {
+					if (name === '.' || name === '..') continue;
+					const lower = name.toLowerCase();
+					try {
+						const data = FS.readFile(`${dir}/${name}`);
+						if (data && data.byteLength > 0) {
+							out.push({ episode: ep, filename: lower, data: new Uint8Array(data) });
+						}
+					} catch {
+						// Ignore subdirectories / unreadable entries
+					}
+				}
+			} catch {
+				// Ignore missing episode dir
+			}
+		}
+		return out;
+	}
+
 	async clearCachedAssets(): Promise<DetectedEpisodes> {
 		if (!this.mod) return { 1: false, 2: false, 3: false };
 		const FS = this.mod.FS;
@@ -376,7 +418,8 @@ export class KeenWasmBridge {
 			lives: i32[base + 13],
 			scoreboardSeq: u32[base + 14],
 			lastCompletedLevel: i32[base + 15],
-			controlsSeq: u32[base + 16]
+			controlsSeq: u32[base + 16],
+			isPaused: u32[base + 17] !== 0
 		};
 	}
 
@@ -435,5 +478,9 @@ export class KeenWasmBridge {
 
 	freezeForCountdown(seconds: number, rngSeed: number) {
 		this.fnFreezeCountdown?.(seconds, rngSeed >>> 0);
+	}
+
+	resetRaceToLobby() {
+		this.fnResetRaceToLobby?.();
 	}
 }

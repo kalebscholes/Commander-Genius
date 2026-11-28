@@ -8,7 +8,9 @@ export type RGBColor = [number, number, number];
 
 export interface LevelSplit {
 	timeMs: number;
+	durationMs: number;
 	score: number;
+	scoreDelta: number;
 }
 
 export interface PlayerSnapshot {

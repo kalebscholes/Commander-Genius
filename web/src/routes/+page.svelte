@@ -1,10 +1,27 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { EPISODE_META } from '#lib/theme/ega';
 	import type { VorticonEpisode } from '#lib/net/protocol';
+	import { assetVault } from '#lib/assets/assetVault.svelte';
+	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
+	import ConfigModal from '#lib/components/ConfigModal.svelte';
 
 	let roomInput = $state('');
 	let selectedEpisode = $state<VorticonEpisode>(1);
+	let configOpen = $state(false);
+
+	const canCreateSelected = $derived(assetVault.assetsLoaded[selectedEpisode]);
+
+	onMount(() => {
+		void assetVault.init();
+	});
+
+	$effect(() => {
+		if (!assetVault.assetsLoaded[selectedEpisode] && assetVault.loadedEpisodes.length > 0) {
+			selectedEpisode = assetVault.loadedEpisodes[0];
+		}
+	});
 
 	function generateRoomCode(): string {
 		const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -16,6 +33,7 @@
 	}
 
 	function createRoom() {
+		if (!assetVault.assetsLoaded[selectedEpisode]) return;
 		const code = generateRoomCode();
 		void goto(`/race/${code}?ep=${selectedEpisode}`);
 	}
@@ -28,11 +46,21 @@
 	}
 </script>
 
+<ConfigModal
+	open={configOpen}
+	onClose={() => (configOpen = false)}
+	selectedEpisode={selectedEpisode}
+/>
+
 <main class="boot-shell">
 	<div class="dos-window boot-card">
 		<div class="dos-titlebar">
 			<span>COMMANDER GENIUS // VORTICONS GHOST RACE</span>
-			<span>MS-DOS 3.30 / EGA 16-COLOR</span>
+			<div class="titlebar-right">
+				<button type="button" class="dos-btn config-btn" onclick={() => (configOpen = true)}>
+					[ CONFIG ({assetVault.loadedCount}/3 EP) ]
+				</button>
+			</div>
 		</div>
 
 		<div class="dos-body boot-body">
@@ -45,33 +73,98 @@
 			</pre>
 
 			<p class="prompt-line">
-				C:\KEEN\RACE&gt; <span class="ega-text-white">SELECT MISSION OR ENTER ROOM CODE</span>
+				C:\KEEN\RACE&gt;
+				<span class="ega-text-white">
+					{#if !assetVault.initialized}
+						SCANNING LOCAL ASSET CACHE...
+					{:else if !assetVault.anyLoaded}
+						LOAD EPISODE ASSETS BELOW TO CREATE A RACE ROOM
+					{:else}
+						SELECT MISSION OR ENTER ROOM CODE
+					{/if}
+				</span>
 				<span class="dos-cursor"></span>
 			</p>
+
+			{#if assetVault.initialized && !assetVault.anyLoaded}
+				<AssetDropzone {selectedEpisode} />
+			{:else if assetVault.anyLoaded}
+				<div class="asset-summary-bar">
+					<div class="summary-badges">
+						<span class="ega-text-yellow">MOUNTED ASSETS:</span>
+						{#each [1, 2, 3] as ep (ep)}
+							{@const epNum = ep as VorticonEpisode}
+							<span class={assetVault.assetsLoaded[epNum] ? 'ega-text-green' : 'ega-text-muted'}>
+								EP{epNum} {assetVault.assetsLoaded[epNum] ? '[READY]' : '[EMPTY]'}
+							</span>
+						{/each}
+					</div>
+					<button type="button" class="dos-btn summary-btn" onclick={() => (configOpen = true)}>
+						[ CONFIG / ASSETS ]
+					</button>
+				</div>
+			{/if}
 
 			<div class="split-grid">
 				<!-- Create Room -->
 				<div class="dos-window dos-window--dark subpanel">
-					<div class="dos-titlebar">1. CREATE NEW RACE ROOM</div>
+					<div class="dos-titlebar">
+						<span>1. CREATE NEW RACE ROOM</span>
+						<span>{assetVault.loadedCount}/3 READY</span>
+					</div>
 					<div class="dos-body subpanel-body">
 						<div class="ep-list">
 							{#each [1, 2, 3] as ep (ep)}
 								{@const epNum = ep as VorticonEpisode}
+								{@const ready = assetVault.assetsLoaded[epNum]}
 								<button
 									type="button"
 									class="dos-btn ep-choice"
-									class:dos-btn--active={selectedEpisode === epNum}
+									class:dos-btn--active={ready && selectedEpisode === epNum}
+									disabled={!ready}
 									onclick={() => (selectedEpisode = epNum)}
 								>
-									<span>{EPISODE_META[epNum].code}: {EPISODE_META[epNum].title}</span>
-									<span class="ep-goal">{EPISODE_META[epNum].goalLabel}</span>
+									<span class="ep-title">
+										{EPISODE_META[epNum].code}: {EPISODE_META[epNum].title}
+									</span>
+									<span class="ep-meta">
+										{#if ready}
+											<span class="ep-goal">{EPISODE_META[epNum].goalLabel}</span>
+											<span class="ep-tag-ready">[READY]</span>
+										{:else}
+											<span class="ep-tag-empty">[NO ASSETS]</span>
+										{/if}
+									</span>
 								</button>
 							{/each}
 						</div>
 
-						<button type="button" class="dos-btn dos-btn--primary" onclick={createRoom}>
-							[ LAUNCH NEW ROOM ]
-						</button>
+						<div class="create-actions">
+							<button
+								type="button"
+								class="dos-btn dos-btn--primary"
+								disabled={!canCreateSelected}
+								onclick={createRoom}
+							>
+								{#if !assetVault.anyLoaded}
+									[ LOAD ASSETS FIRST ]
+								{:else if !canCreateSelected}
+									[ NEED EP{selectedEpisode} ASSETS ]
+								{:else}
+									[ LAUNCH EP{selectedEpisode} ROOM ]
+								{/if}
+							</button>
+
+							{#if assetVault.anyLoaded && assetVault.loadedCount < 3}
+								<button
+									type="button"
+									class="dos-btn load-more-btn"
+									onclick={() => (configOpen = true)}
+								>
+									[ + LOAD MORE IN CONFIG ]
+								</button>
+							{/if}
+						</div>
 					</div>
 				</div>
 
@@ -120,7 +213,18 @@
 
 	.boot-card {
 		width: 100%;
-		max-width: 860px;
+		max-width: 900px;
+	}
+
+	.titlebar-right {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.config-btn {
+		padding: 1px 8px;
+		font-size: 11px;
 	}
 
 	.boot-body {
@@ -144,6 +248,36 @@
 		margin: 0;
 		color: var(--ega-lgreen);
 		font-weight: 700;
+	}
+
+	.asset-summary-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		padding: 8px 10px;
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-lgreen);
+		font-size: 12px;
+	}
+
+	.summary-badges {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 12px;
+		font-weight: 700;
+	}
+
+	.ega-text-muted {
+		color: var(--ega-lgrey);
+		opacity: 0.7;
+	}
+
+	.summary-btn {
+		padding: 2px 8px;
+		font-size: 11px;
 	}
 
 	.split-grid {
@@ -175,11 +309,46 @@
 		justify-content: space-between;
 		text-align: left;
 		width: 100%;
+		gap: 8px;
+	}
+
+	.ep-title {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.ep-meta {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		white-space: nowrap;
 	}
 
 	.ep-goal {
 		font-size: 11px;
 		opacity: 0.85;
+	}
+
+	.ep-tag-ready {
+		font-size: 11px;
+		color: var(--ega-lgreen);
+		font-weight: 700;
+	}
+
+	.ep-tag-empty {
+		font-size: 11px;
+		color: var(--ega-lgrey);
+	}
+
+	.create-actions {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.load-more-btn {
+		font-size: 11px;
+		padding: 4px 8px;
 	}
 
 	.field {

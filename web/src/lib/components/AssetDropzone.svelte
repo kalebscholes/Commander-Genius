@@ -1,28 +1,38 @@
 <script lang="ts">
 	import type { RaceStore } from '../net/raceStore.svelte';
+	import { assetVault } from '../assets/assetVault.svelte';
 	import { EPISODE_META } from '../theme/ega';
 	import type { VorticonEpisode } from '../net/protocol';
 
 	interface Props {
-		store: RaceStore;
+		store?: RaceStore;
+		selectedEpisode?: VorticonEpisode;
+		compact?: boolean;
 	}
 
-	let { store }: Props = $props();
+	let { store, selectedEpisode, compact = false }: Props = $props();
 
 	let dragging = $state(false);
 	let statusMsg = $state<string | null>(null);
 	let errorMsg = $state<string | null>(null);
-	let persistToIdbfs = $state(true);
+	let warningMsgs = $state<string[]>([]);
+	let persistToStorage = $state(true);
 	let fileInput: HTMLInputElement | undefined = $state();
+
+	const highlightedEpisode = $derived(selectedEpisode ?? store?.episode ?? 1);
 
 	async function processFiles(fileList: FileList | File[]) {
 		const files = Array.from(fileList);
 		if (files.length === 0) return;
 
 		errorMsg = null;
+		warningMsgs = [];
 		statusMsg = `COPYING ${files.length} FILE(S) TO C:\\KEEN...`;
 		try {
-			const res = await store.ingestAssetFiles(files, persistToIdbfs);
+			const res = store
+				? await store.ingestAssetFiles(files, persistToStorage)
+				: await assetVault.ingestFiles(files, persistToStorage);
+			warningMsgs = res.warnings;
 			if (res.written === 0) {
 				errorMsg = 'NO KEEN1-3 ASSETS FOUND (*.CK1-CK3, KEEN1-3.EXE, OR .ZIP).';
 				statusMsg = null;
@@ -52,13 +62,18 @@
 	}
 
 	async function handleClear() {
-		await store.clearAssets();
-		statusMsg = 'IDBFS CACHE CLEARED.';
+		if (store) {
+			await store.clearAssets();
+		} else {
+			await assetVault.clearAssets();
+		}
+		statusMsg = 'BROWSER ASSET CACHE CLEARED.';
 		errorMsg = null;
+		warningMsgs = [];
 	}
 </script>
 
-<section class="dos-window">
+<section class="dos-window" class:dos-window--dark={compact}>
 	<div class="dos-titlebar">
 		<span>A:\DISK_LDR.EXE — USER ASSET LOADER</span>
 		<span>VFS: /KEEN/GAMES</span>
@@ -66,6 +81,7 @@
 	<div class="dos-body space-y">
 		<div
 			class="dropzone"
+			class:dropzone--compact={compact}
 			class:dropzone--active={dragging}
 			role="button"
 			tabindex="0"
@@ -99,8 +115,8 @@
 		<div class="episode-status-row">
 			{#each [1, 2, 3] as ep (ep)}
 				{@const epNum = ep as VorticonEpisode}
-				{@const ready = store.assetsLoaded[epNum]}
-				{@const selected = store.episode === epNum}
+				{@const ready = assetVault.assetsLoaded[epNum]}
+				{@const selected = highlightedEpisode === epNum}
 				<div class="ep-badge" class:ep-badge--ready={ready} class:ep-badge--selected={selected}>
 					<span>{EPISODE_META[epNum].code}</span>
 					<span>{ready ? '[READY]' : '[EMPTY]'}</span>
@@ -110,27 +126,18 @@
 
 		<div class="controls-row">
 			<label class="idbfs-toggle">
-				<input type="checkbox" bind:checked={persistToIdbfs} />
-				<span>CACHE IN BROWSER IDBFS</span>
+				<input type="checkbox" bind:checked={persistToStorage} />
+				<span>CACHE IN BROWSER STORAGE</span>
 			</label>
 
 			<div class="btn-group">
-				<button type="button" class="dos-btn" onclick={handleClear}> [ CLEAR CACHE ] </button>
 				<button
 					type="button"
-					class="dos-btn dos-btn--primary"
-					disabled={!store.wasmReady || !store.hasEpisodeAssets || store.engineStarted}
-					onclick={() => store.launchEngine()}
+					class="dos-btn"
+					disabled={!assetVault.anyLoaded}
+					onclick={handleClear}
 				>
-					{#if store.engineStarted}
-						[ ENGINE RUNNING ]
-					{:else if !store.wasmReady}
-						[ LOADING WASM... ]
-					{:else if !store.hasEpisodeAssets}
-						[ NEED EP{store.episode} FILES ]
-					{:else}
-						[ BOOT KEEN{store.episode}.EXE ]
-					{/if}
+					[ CLEAR CACHE ]
 				</button>
 			</div>
 		</div>
@@ -138,6 +145,11 @@
 		{#if statusMsg}
 			<div class="dos-status-ok">&gt; {statusMsg}</div>
 		{/if}
+		{#each warningMsgs as warn (warn)}
+			<div class="dos-status-warn" role="status">
+				<strong>[WARN]</strong> {warn}
+			</div>
+		{/each}
 		{#if errorMsg}
 			<div class="dos-status-err" role="alert">
 				<strong>[DISK ERROR]</strong> {errorMsg}
@@ -159,6 +171,10 @@
 		padding: 16px 12px;
 		text-align: center;
 		cursor: pointer;
+	}
+
+	.dropzone--compact {
+		padding: 12px 10px;
 	}
 
 	.dropzone--active,
@@ -223,6 +239,14 @@
 		background-color: var(--ega-black);
 		border: 2px solid var(--ega-lgreen);
 		color: var(--ega-lgreen);
+		padding: 6px 8px;
+		font-size: 12px;
+	}
+
+	.dos-status-warn {
+		background-color: var(--ega-brown);
+		border: 2px solid var(--ega-yellow);
+		color: var(--ega-yellow);
 		padding: 6px 8px;
 		font-size: 12px;
 	}

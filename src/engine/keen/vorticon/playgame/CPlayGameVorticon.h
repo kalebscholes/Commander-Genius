@@ -132,6 +132,7 @@ private:
     std::list< std::shared_ptr<CMessageBoxVort> > mMessageBoxes;
 
     bool m_showKeensLeft;
+    bool mUserPausedDialog = false;
 
     std::vector< std::unique_ptr<CVorticonSpriteObject> > mSpriteObjectContainer;
     std::vector< std::unique_ptr<CHUD> > mpHUDVec;

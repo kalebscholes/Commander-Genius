@@ -58,8 +58,10 @@ namespace WebBridge
     void drawGhosts(const std::shared_ptr<CMap> &map, int local_level_id);
 
     bool consumePendingRaceStart(uint32_t &out_seed, int &out_start_level);
+    bool consumePendingRaceReset();
     bool consumePendingEpisodeLaunch(int &out_episode);
 
+    void setPausedState(bool paused);
     void notifyLevelStartFromGame(int level_id);
     void notifyScoreboardEvent(int completed_level, int score, bool is_game_over);
     void notifyControlsChanged();

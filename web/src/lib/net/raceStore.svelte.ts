@@ -8,7 +8,8 @@ import type {
 	ServerMessage,
 	VorticonEpisode
 } from './protocol';
-import { KeenWasmBridge, type DetectedEpisodes, type TelemetrySnapshot } from '../wasm/keenBridge';
+import { KeenWasmBridge, type TelemetrySnapshot } from '../wasm/keenBridge';
+import { assetVault } from '../assets/assetVault.svelte';
 import { countCompletedLevels } from '../theme/ega';
 import {
 	PRESET_CODE_MAP,
@@ -66,13 +67,14 @@ export class RaceStore {
 
 	wasmReady = $state(false);
 	engineStarted = $state(false);
-	assetsLoaded = $state<DetectedEpisodes>({ 1: false, 2: false, 3: false });
 	localTelemetry = $state<TelemetrySnapshot | null>(null);
 
 	browserOS = $state<BrowserOS>('windows');
 	controlMode = $state<StoredControlMode>('classic');
 	activeBindings = $state<ActiveKeybindings>(getPresetBindings('classic'));
 
+	readonly assetsLoaded = $derived(assetVault.assetsLoaded);
+	readonly assetsInitialized = $derived(assetVault.initialized);
 	readonly activeFatalError = $derived(this.errors.find((e) => e.fatal) ?? null);
 	readonly nonFatalErrors = $derived(this.errors.filter((e) => !e.fatal));
 	readonly isHost = $derived(this.selfId !== 0 && this.selfId === this.hostId);
@@ -82,6 +84,17 @@ export class RaceStore {
 		this.players.length > 0 && this.players.every((p) => p.ready)
 	);
 	readonly hasEpisodeAssets = $derived(this.assetsLoaded[this.episode]);
+	readonly inGameplay = $derived(Boolean(this.localTelemetry?.inGameplay));
+	readonly isPaused = $derived(
+		this.engineStarted && this.inGameplay && Boolean(this.localTelemetry?.isPaused)
+	);
+	readonly isActivelyPlaying = $derived(
+		this.engineStarted &&
+			!this.isPaused &&
+			(this.inGameplay || this.status === 'countdown' || this.status === 'racing')
+	);
+	readonly showLobbyUi = $derived(!this.isActivelyPlaying);
+	readonly showLiveScoreboard = $derived(this.isActivelyPlaying);
 	readonly osBadge = $derived(getOsBadgeLabel(this.browserOS));
 	readonly lobbyHotkeys = $derived(getLobbyHotkeys(this.browserOS));
 	readonly hasMacCtrlConflict = $derived(
@@ -100,23 +113,76 @@ export class RaceStore {
 	});
 	readonly rankedScoreboard = $derived.by(() => {
 		return [...this.players].sort((a, b) => {
-			// Finished racers rank above unfinished (fastest time first)
-			if (a.finishedMs !== null && b.finishedMs !== null) {
-				if (a.finishedMs !== b.finishedMs) return a.finishedMs - b.finishedMs;
-			} else if (a.finishedMs !== null) {
-				return -1;
-			} else if (b.finishedMs !== null) {
-				return 1;
+			if (this.raceMode === 'level_by_level') {
+				const aStages = this.getCompletedStageCount(a);
+				const bStages = this.getCompletedStageCount(b);
+				if (bStages !== aStages) return bStages - aStages;
+
+				const aAccum = this.getAccumulatedTimeMs(a);
+				const bAccum = this.getAccumulatedTimeMs(b);
+				if (aAccum !== null && bAccum !== null && aAccum !== bAccum) {
+					return aAccum - bAccum;
+				}
+			} else {
+				// Finished racers rank above unfinished (fastest time first)
+				if (a.finishedMs !== null && b.finishedMs !== null) {
+					if (a.finishedMs !== b.finishedMs) return a.finishedMs - b.finishedMs;
+				} else if (a.finishedMs !== null) {
+					return -1;
+				} else if (b.finishedMs !== null) {
+					return 1;
+				}
+				const stagesDiff = this.getCompletedStageCount(b) - this.getCompletedStageCount(a);
+				if (stagesDiff !== 0) return stagesDiff;
 			}
-			// Then most stages cleared
-			const stagesDiff =
-				countCompletedLevels(b.completedMask) - countCompletedLevels(a.completedMask);
-			if (stagesDiff !== 0) return stagesDiff;
-			// Then highest score
-			if (b.score !== a.score) return b.score - a.score;
+			const aTotalScore = this.getAccumulatedScore(a);
+			const bTotalScore = this.getAccumulatedScore(b);
+			if (bTotalScore !== aTotalScore) return bTotalScore - aTotalScore;
 			return a.playerId - b.playerId;
 		});
 	});
+
+	getCompletedStageCount(player: PlayerSnapshot): number {
+		const splitCount = Object.keys(player.levelSplits).length;
+		const maskCount = countCompletedLevels(player.completedMask);
+		return Math.max(splitCount, maskCount);
+	}
+
+	getAccumulatedTimeMs(player: PlayerSnapshot): number | null {
+		if (this.raceMode === 'level_by_level') {
+			const completedSumMs = Object.values(player.levelSplits).reduce(
+				(acc, sp) => acc + (sp.durationMs ?? sp.timeMs),
+				0
+			);
+			const activeStageMs =
+				this.status === 'racing' && player.finishedMs === null ? this.elapsedRaceMs : 0;
+			const total = completedSumMs + activeStageMs;
+			if (total === 0 && Object.keys(player.levelSplits).length === 0 && this.status !== 'racing') {
+				return null;
+			}
+			return total;
+		}
+
+		if (player.finishedMs !== null) return player.finishedMs;
+		if (this.status === 'racing') return this.elapsedRaceMs;
+		const splits = Object.values(player.levelSplits);
+		if (splits.length > 0) {
+			return Math.max(...splits.map((sp) => sp.timeMs));
+		}
+		return null;
+	}
+
+	getAccumulatedScore(player: PlayerSnapshot): number {
+		if (this.raceMode === 'level_by_level') {
+			const completedScore = Object.values(player.levelSplits).reduce(
+				(acc, sp) => acc + (sp.scoreDelta ?? sp.score),
+				0
+			);
+			const liveUnfinishedScore = player.finishedMs === null ? player.score : 0;
+			return completedScore + liveUnfinishedScore;
+		}
+		return player.score;
+	}
 
 	readonly bridge = new KeenWasmBridge();
 
@@ -224,6 +290,7 @@ export class RaceStore {
 		if (initialEpisode) {
 			this.episode = initialEpisode;
 		}
+		void assetVault.init();
 
 		this.socket = new RaceSocket({
 			roomId,
@@ -282,12 +349,25 @@ export class RaceStore {
 	async initWasm(canvas: HTMLCanvasElement) {
 		this.lastCanvas = canvas;
 		try {
-			const detected = await this.bridge.init(canvas, (source, message) => {
+			await assetVault.init();
+			await this.bridge.init(canvas, (source, message) => {
 				this.pushError(source, source === 'WASM' ? 'ERR_WASM_RT' : 'ERR_VFS_IO', message, {
 					fatal: message.startsWith('ABORT:')
 				});
 			});
-			this.assetsLoaded = detected;
+
+			// Hydrate WASM VFS from assetVault (files uploaded on Home or cached in cg_user_assets)
+			const vaultFiles = assetVault.getAllFiles();
+			if (vaultFiles.length > 0) {
+				await this.bridge.writeAssetEntries(vaultFiles, false);
+			}
+
+			// Import any legacy files already present in Emscripten IDBFS back into assetVault
+			const legacyVfsEntries = this.bridge.exportCachedAssetEntries();
+			if (legacyVfsEntries.length > 0) {
+				await assetVault.importFromExternal(legacyVfsEntries, true);
+			}
+
 			this.wasmReady = true;
 			const presetToStage: ControlPresetId =
 				this.controlMode === 'custom'
@@ -314,8 +394,10 @@ export class RaceStore {
 
 	async ingestAssetFiles(files: File[], persist = true) {
 		try {
-			const result = await this.bridge.ingestFiles(files, persist);
-			this.assetsLoaded = result.detected;
+			const result = await assetVault.ingestFiles(files, persist);
+			if (this.wasmReady && result.entries.length > 0) {
+				await this.bridge.writeAssetEntries(result.entries, persist);
+			}
 			for (const warn of result.warnings) {
 				this.pushError('VFS', 'WARN_MISSING_FILE', warn);
 			}
@@ -328,7 +410,10 @@ export class RaceStore {
 	}
 
 	async clearAssets() {
-		this.assetsLoaded = await this.bridge.clearCachedAssets();
+		await assetVault.clearAssets();
+		if (this.wasmReady) {
+			await this.bridge.clearCachedAssets();
+		}
 	}
 
 	launchEngine() {
@@ -519,6 +604,17 @@ export class RaceStore {
 
 			case 'episode_changed': {
 				this.episode = msg.episode;
+				this.players = this.players.map((p) => ({
+					...p,
+					ready: false,
+					levelId: -1,
+					completedMask: 0,
+					itemsMask: 0,
+					score: 0,
+					lives: 3,
+					levelSplits: {},
+					finishedMs: null
+				}));
 				if (this.engineStarted && this.assetsLoaded[msg.episode]) {
 					this.bridge.launchEpisode(msg.episode);
 				}
@@ -528,6 +624,17 @@ export class RaceStore {
 			case 'race_mode_changed': {
 				this.raceMode = msg.raceMode;
 				this.startLevel = msg.startLevel;
+				this.players = this.players.map((p) => ({
+					...p,
+					ready: false,
+					levelId: -1,
+					completedMask: 0,
+					itemsMask: 0,
+					score: 0,
+					lives: 3,
+					levelSplits: {},
+					finishedMs: null
+				}));
 				break;
 			}
 
@@ -543,17 +650,25 @@ export class RaceStore {
 				this.startLevel = msg.startLevel;
 				this.raceStartAt = msg.raceStartAt;
 				this.status = 'countdown';
-				this.players = this.players.map((p) => ({
-					...p,
-					ready: false,
-					levelId: msg.startLevel,
-					completedMask: 0,
-					itemsMask: 0,
-					score: 0,
-					lives: 3,
-					levelSplits: {},
-					finishedMs: null
-				}));
+				this.players = this.players.map((p) => {
+					let nextSplits = {};
+					if (msg.raceMode === 'level_by_level') {
+						const preserved = { ...p.levelSplits };
+						delete preserved[msg.startLevel];
+						nextSplits = preserved;
+					}
+					return {
+						...p,
+						ready: false,
+						levelId: msg.startLevel,
+						completedMask: 0,
+						itemsMask: 0,
+						score: 0,
+						lives: 3,
+						levelSplits: nextSplits,
+						finishedMs: null
+					};
+				});
 
 				if (!this.engineStarted && this.hasEpisodeAssets) {
 					this.launchEngine();
@@ -578,7 +693,20 @@ export class RaceStore {
 					levelSplits: {},
 					finishedMs: null
 				}));
+				this.bridge.resetRaceToLobby();
 				this.bridge.clearAllGhosts();
+				if (this.localTelemetry) {
+					this.localTelemetry = {
+						...this.localTelemetry,
+						levelId: -1,
+						completedMask: 0,
+						itemsMask: 0,
+						score: 0,
+						lives: 3,
+						inGameplay: false,
+						isPaused: false
+					};
+				}
 				break;
 			}
 
@@ -671,7 +799,7 @@ export class RaceStore {
 				this.syncBindingsFromBridge(true);
 			}
 
-			if (snap.inGameplay && this.connected) {
+			if (snap.inGameplay && this.connected && this.status !== 'lobby') {
 				this.send({
 					type: 'telemetry',
 					levelId: snap.levelId,

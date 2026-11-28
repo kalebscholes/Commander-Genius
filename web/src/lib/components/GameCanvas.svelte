@@ -9,9 +9,10 @@
 
 	interface Props {
 		store: RaceStore;
+		onOpenConfig?: () => void;
 	}
 
-	let { store }: Props = $props();
+	let { store, onOpenConfig }: Props = $props();
 
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let scanlinesEnabled = $state(true);
@@ -47,6 +48,22 @@
 	<div class="dos-titlebar">
 		<span>VGA/EGA DISPLAY — 320x200 PIXEL-PERFECT</span>
 		<div class="toolbar-actions">
+			{#if !store.engineStarted}
+				<button
+					type="button"
+					class="dos-btn dos-btn--primary"
+					disabled={!store.wasmReady || !store.hasEpisodeAssets}
+					onclick={() => store.launchEngine()}
+				>
+					{#if !store.wasmReady}
+						[ LOADING WASM... ]
+					{:else if !store.hasEpisodeAssets}
+						[ NEED EP{store.episode} FILES ]
+					{:else}
+						[ BOOT KEEN{store.episode}.EXE ]
+					{/if}
+				</button>
+			{/if}
 			<button
 				type="button"
 				class="dos-btn"
@@ -82,21 +99,40 @@
 				<div class="canvas-overlay">
 					<div class="dos-window dos-window--dark overlay-card">
 						<div class="dos-titlebar">STANDBY</div>
-						<div class="dos-body">
+						<div class="dos-body overlay-body">
 							{#if !store.wasmReady}
 								<p class="ega-text-cyan">INITIALIZING WEBASSEMBLY RUNTIME...</p>
 							{:else if !store.hasEpisodeAssets}
 								<p class="ega-text-yellow">
 									DROP EPISODE {store.episode} FILES ABOVE TO BOOT COMMANDER GENIUS.
 								</p>
+								{#if onOpenConfig}
+									<button type="button" class="dos-btn" onclick={onOpenConfig}>
+										[ OPEN ASSET CONFIG ]
+									</button>
+								{/if}
 							{:else if store.connected && !store.allPlayersReady}
 								<p class="ega-text-yellow">
 									ASSETS LOADED. ALL RACERS MUST PRESS [ {store.lobbyHotkeys.readyLabel} - READY UP ] ({store.readyCount}/{store.players.length} READY).
 								</p>
+								<button
+									type="button"
+									class="dos-btn dos-btn--primary"
+									onclick={() => store.launchEngine()}
+								>
+									[ BOOT KEEN{store.episode}.EXE ]
+								</button>
 							{:else}
 								<p class="ega-text-green">
 									{store.connected ? 'ALL RACERS READY.' : 'ASSETS READY.'} CLICK [ BOOT KEEN{store.episode}.EXE ] OR [ {store.lobbyHotkeys.startLabel} - START RACE ].
 								</p>
+								<button
+									type="button"
+									class="dos-btn dos-btn--primary"
+									onclick={() => store.launchEngine()}
+								>
+									[ BOOT KEEN{store.episode}.EXE ]
+								</button>
 							{/if}
 						</div>
 					</div>
@@ -179,6 +215,18 @@
 	.overlay-card {
 		max-width: 440px;
 		text-align: center;
+		pointer-events: auto;
+	}
+
+	.overlay-body {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.overlay-body p {
+		margin: 0;
 	}
 
 	.countdown-box {
