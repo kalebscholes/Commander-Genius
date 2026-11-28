@@ -1,3 +1,4 @@
-# allow crawling everything by default
+# Block search engine crawlers from race rooms
 User-agent: *
-Disallow:
+Disallow: /race/
+Disallow: /race

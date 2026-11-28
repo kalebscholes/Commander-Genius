@@ -168,6 +168,7 @@ export class RaceRoom {
       entry.player.levelSplits = {};
       entry.player.finishedMs = null;
       entry.player.droppedOut = false;
+      entry.player.dnfReason = null;
       entry.activeStageId = 0;
       entry.stageEnteredAt = null;
       entry.stageEnteredScore = 0;
@@ -201,6 +202,7 @@ export class RaceRoom {
       levelSplits: {},
       finishedMs: null,
       droppedOut: false,
+      dnfReason: null,
     };
 
     this.peers.set(connId, {
@@ -374,6 +376,7 @@ export class RaceRoom {
           entry.player.lives = 3;
           entry.player.finishedMs = null;
           entry.player.droppedOut = false;
+          entry.player.dnfReason = null;
 
           if (this.raceMode === "level_by_level") {
             // Keep previously completed stages in this session, only clearing target stage if replayed
@@ -426,6 +429,7 @@ export class RaceRoom {
         }
 
         player.droppedOut = true;
+        player.dnfReason = "forfeit";
         player.ready = false;
         player.levelId = -1;
         player.lastWorldX = null;
@@ -448,6 +452,7 @@ export class RaceRoom {
         this.broadcast({
           type: "player_dropped_out",
           playerId: player.playerId,
+          reason: "forfeit",
           player,
         });
         break;
@@ -564,8 +569,7 @@ export class RaceRoom {
           this.startLevel >= 1 &&
           (msg.completedMask & (1 << this.startLevel)) !== 0;
         const wasGameOver = (player.itemsMask & (1 << 5)) !== 0;
-        const isGameOver = (msg.itemsMask & (1 << 5)) !== 0;
-        const gameOverJustNow = !wasGameOver && isGameOver;
+        const isGameOver = (msg.itemsMask & (1 << 5)) !== 0 || safeLives < 0;
 
         let finishedJustNow = false;
         if ((episodeFinished || stageFinished) && player.finishedMs === null) {
@@ -573,15 +577,42 @@ export class RaceRoom {
           finishedJustNow = true;
         }
 
-        if (
+        const gameOverJustNow = !wasGameOver && isGameOver && player.finishedMs === null;
+
+        if (gameOverJustNow) {
+          player.completedMask = msg.completedMask;
+          player.itemsMask = msg.itemsMask | (1 << 5);
+          player.score = safeScore;
+          player.lives = 0;
+          player.levelId = -1;
+          player.lastWorldX = null;
+          player.lastWorldY = null;
+          player.ready = false;
+          player.droppedOut = true;
+          player.dnfReason = "gameover";
+
+          peer.activeStageId = 0;
+          peer.stageEnteredAt = null;
+          peer.stageEnteredScore = 0;
+          peer.isPaused = false;
+          peer.pauseStartedAt = null;
+          peer.pausedTotalMs = 0;
+          peer.stagePausedTotalMs = 0;
+
+          this.broadcast({
+            type: "player_dropped_out",
+            playerId: player.playerId,
+            reason: "gameover",
+            player,
+          });
+        } else if (
           player.levelId !== msg.levelId ||
           player.completedMask !== msg.completedMask ||
           player.itemsMask !== msg.itemsMask ||
           player.score !== safeScore ||
           player.lives !== safeLives ||
           splitsChanged ||
-          finishedJustNow ||
-          gameOverJustNow
+          finishedJustNow
         ) {
           player.levelId = msg.levelId;
           player.completedMask = msg.completedMask;

@@ -6,6 +6,8 @@ export type RaceMode = 'full_episode' | 'level_by_level';
 
 export type RaceStatus = 'lobby' | 'countdown' | 'racing' | 'finished';
 
+export type DnfReason = 'forfeit' | 'gameover';
+
 export type RGBColor = [number, number, number];
 
 export interface HighScoreEntry {
@@ -46,6 +48,7 @@ export interface PlayerSnapshot {
 	levelSplits: Record<number, LevelSplit>;
 	finishedMs: number | null;
 	droppedOut?: boolean;
+	dnfReason?: DnfReason | null;
 }
 
 export type ClientMessage =
@@ -137,6 +140,7 @@ export type ServerMessage =
 	| {
 			type: 'player_dropped_out';
 			playerId: number;
+			reason?: DnfReason;
 			player: PlayerSnapshot;
 	  }
 	| {

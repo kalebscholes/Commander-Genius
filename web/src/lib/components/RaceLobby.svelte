@@ -283,7 +283,13 @@
 								? 'ega-text-green'
 								: 'ega-text-yellow'}
 					>
-						{p.droppedOut ? '[DNF]' : p.ready ? '[READY]' : '[STAND-BY]'}
+						{p.droppedOut
+							? p.dnfReason === 'gameover'
+								? '[DNF - 0 LIVES]'
+								: '[DNF]'
+							: p.ready
+								? '[READY]'
+								: '[STAND-BY]'}
 					</span>
 				</div>
 			{/each}

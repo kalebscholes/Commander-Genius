@@ -10,12 +10,17 @@
 </script>
 
 {#if !store.practiceMode && store.peerNotifications.length > 0}
-	<div class="notif-stack" aria-live="polite" aria-atomic="false">
+	<div
+		class="notif-stack"
+		class:notif-stack--fullscreen={store.isFullscreen}
+		aria-live="polite"
+		aria-atomic="false"
+	>
 		{#each store.peerNotifications as item (item.id)}
 			<div
 				class="notif-card"
 				class:notif-card--episode={item.kind === 'episode'}
-				class:notif-card--dropout={item.kind === 'dropout' || item.kind === 'left'}
+				class:notif-card--dropout={item.kind === 'dropout' || item.kind === 'gameover' || item.kind === 'left'}
 				class:notif-card--exiting={item.exiting}
 				style="--peer-color: {item.colorHex};"
 			>
@@ -42,6 +47,8 @@
 							<span class="action-tag action-tag--ep">
 								★ FINISHED {EPISODE_META[store.episode].code}!
 							</span>
+						{:else if item.kind === 'gameover'}
+							<span class="action-tag action-tag--drop">LOST ALL LIVES (DNF)</span>
 						{:else if item.kind === 'dropout'}
 							<span class="action-tag action-tag--drop">DROPPED OUT (DNF)</span>
 						{:else if item.kind === 'left'}
@@ -81,6 +88,12 @@
 		gap: 8px;
 		pointer-events: none;
 		max-width: min(360px, calc(100vw - 28px));
+	}
+
+	@media (max-width: 980px) {
+		.notif-stack:not(.notif-stack--fullscreen) {
+			top: 48px;
+		}
 	}
 
 	.notif-card {

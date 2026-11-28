@@ -10,9 +10,10 @@
 		store: RaceStore;
 		onOpenConfig?: () => void;
 		onRequestDropOut?: () => void;
+		onLeaveRoom?: () => void;
 	}
 
-	let { store, onOpenConfig, onRequestDropOut }: Props = $props();
+	let { store, onOpenConfig, onRequestDropOut, onLeaveRoom }: Props = $props();
 
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let initError = $state<string | null>(null);
@@ -35,6 +36,10 @@
 
 	$effect(() => {
 		if (!canvasEl) return;
+		if (store.isRaceLockedOut) {
+			canvasEl.blur();
+			return;
+		}
 		const shouldFocus =
 			store.engineStarted &&
 			(store.status === 'countdown' || store.status === 'racing' || !store.connected);
@@ -61,6 +66,7 @@
 	});
 
 	function focusCanvas() {
+		if (store.isRaceLockedOut) return;
 		canvasEl?.focus();
 	}
 
@@ -153,7 +159,7 @@
 		<div class="dos-titlebar">
 			<span>VGA/EGA DISPLAY — 320x200 PIXEL-PERFECT</span>
 			<div class="toolbar-actions">
-				{#if !store.engineStarted}
+				{#if !store.engineStarted && !store.isRaceLockedOut}
 					<button
 						type="button"
 						class="dos-btn dos-btn--primary"
@@ -213,7 +219,7 @@
 				class="dos-crt-canvas"
 				width="640"
 				height="480"
-				tabindex="0"
+				tabindex={store.isRaceLockedOut ? -1 : 0}
 				oncontextmenu={(e) => e.preventDefault()}
 			></canvas>
 
@@ -228,7 +234,49 @@
 				<div class="dos-scanlines"></div>
 			{/if}
 
-			{#if !store.engineStarted}
+			{#if store.isRaceLockedOut}
+				<div class="canvas-overlay canvas-overlay--locked">
+					<div class="dos-window dos-window--dark overlay-card overlay-card--dnf">
+						<div class="dos-titlebar dos-titlebar--dnf">
+							{store.selfDnfReason === 'gameover' ? 'GAME OVER — DNF' : 'FORFEITED — DNF'}
+						</div>
+						<div class="dos-body overlay-body">
+							{#if store.selfDnfReason === 'gameover'}
+								<p class="ega-text-red">
+									YOU LOST ALL OF YOUR LIVES (DNF). RESTARTING IS DISABLED FOR THIS RACE.
+								</p>
+								<p class="ega-text-yellow">
+									SPECTATE THE LIVE SCOREBOARD &amp; MAP OR WAIT FOR THE HOST TO RESET THE ROOM.
+								</p>
+							{:else}
+								<p class="ega-text-yellow">
+									YOU DROPPED OUT OF THIS RACE (DNF). SPECTATING LIVE RACE UNTIL ROOM RESET.
+								</p>
+							{/if}
+							<div class="overlay-btn-row">
+								{#if store.isHost}
+									<button
+										type="button"
+										class="dos-btn"
+										onclick={() => store.resetRace()}
+									>
+										[ RESET ROOM ]
+									</button>
+								{/if}
+								{#if onLeaveRoom}
+									<button
+										type="button"
+										class="dos-btn dos-btn--danger"
+										onclick={onLeaveRoom}
+									>
+										[ LEAVE ROOM ]
+									</button>
+								{/if}
+							</div>
+						</div>
+					</div>
+				</div>
+			{:else if !store.engineStarted}
 				<div class="canvas-overlay">
 					<div class="dos-window dos-window--dark overlay-card">
 						<div class="dos-titlebar">{store.practiceMode ? 'PRACTICE STANDBY' : 'STANDBY'}</div>
@@ -470,10 +518,25 @@
 		padding: 16px;
 	}
 
+	.canvas-overlay--locked {
+		pointer-events: auto;
+		z-index: 20;
+		background-color: rgba(16, 0, 0, 0.84);
+	}
+
 	.overlay-card {
 		max-width: 440px;
 		text-align: center;
 		pointer-events: auto;
+	}
+
+	.overlay-card--dnf {
+		border-color: var(--ega-lred);
+	}
+
+	.dos-titlebar--dnf {
+		background-color: var(--ega-red);
+		color: var(--ega-white);
 	}
 
 	.overlay-body {

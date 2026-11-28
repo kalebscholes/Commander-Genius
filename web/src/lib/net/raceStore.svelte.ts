@@ -1,6 +1,7 @@
 import { RaceSocket } from './raceSocket';
 import type {
 	ClientMessage,
+	DnfReason,
 	GameDifficulty,
 	PlayerSnapshot,
 	RGBColor,
@@ -139,6 +140,12 @@ export class RaceStore {
 	readonly isHost = $derived(this.selfId !== 0 && this.selfId === this.hostId);
 	readonly selfPlayer = $derived(this.players.find((p) => p.playerId === this.selfId) ?? null);
 	readonly selfDroppedOut = $derived(Boolean(this.selfPlayer?.droppedOut));
+	readonly selfDnfReason = $derived<DnfReason | null>(
+		this.selfPlayer?.dnfReason ?? (this.selfDroppedOut ? 'forfeit' : null)
+	);
+	readonly isRaceLockedOut = $derived(
+		!this.practiceMode && this.connected && this.status !== 'lobby' && this.selfDroppedOut
+	);
 	readonly canDropOut = $derived(
 		!this.practiceMode &&
 			this.connected &&
@@ -191,10 +198,15 @@ export class RaceStore {
 	});
 	readonly rankedScoreboard = $derived.by(() => {
 		return [...this.players].sort((a, b) => {
-			// Dropped-out (DNF) racers always rank below active and finished racers
+			// Dropped-out / Out-of-lives (DNF) racers always rank below active and finished racers
 			const aDnf = Boolean(a.droppedOut);
 			const bDnf = Boolean(b.droppedOut);
 			if (aDnf !== bDnf) return aDnf ? 1 : -1;
+			if (aDnf && bDnf) {
+				const aGameOver = a.dnfReason === 'gameover';
+				const bGameOver = b.dnfReason === 'gameover';
+				if (aGameOver !== bGameOver) return aGameOver ? -1 : 1;
+			}
 
 			if (this.raceMode === 'level_by_level') {
 				const aStages = this.getCompletedStageCount(a);
@@ -1043,7 +1055,7 @@ export class RaceStore {
 	}
 
 	launchEngine() {
-		if (!this.wasmReady || !this.hasEpisodeAssets) return;
+		if (!this.wasmReady || !this.hasEpisodeAssets || this.isRaceLockedOut) return;
 		try {
 			const alreadyStarted = this.engineStarted;
 			this.bridge.setGameDifficulty(this.difficulty);
@@ -1159,6 +1171,7 @@ export class RaceStore {
 		if (!this.canDropOut) return;
 		this.send({ type: 'drop_out' });
 		this.isFullscreen = false;
+		this.lastCanvas?.blur();
 		this.bridge.resetRaceToLobby();
 		this.ghostMarkers = [];
 		if (this.localTelemetry) {
@@ -1178,6 +1191,7 @@ export class RaceStore {
 				? {
 						...p,
 						droppedOut: true,
+						dnfReason: 'forfeit',
 						ready: false,
 						levelId: -1,
 						lastWorldX: null,
@@ -1325,8 +1339,10 @@ export class RaceStore {
 			}
 
 			case 'player_dropped_out': {
+				const reason: DnfReason =
+					msg.reason ?? msg.player.dnfReason ?? 'forfeit';
 				this.players = this.players.map((p) =>
-					p.playerId === msg.playerId ? msg.player : p
+					p.playerId === msg.playerId ? { ...msg.player, dnfReason: reason } : p
 				);
 				this.bridge.removeRemoteGhost(msg.playerId);
 				if (this.peerWorldPos[msg.playerId]) {
@@ -1334,8 +1350,34 @@ export class RaceStore {
 					delete next[msg.playerId];
 					this.peerWorldPos = next;
 				}
-				if (!this.practiceMode && msg.playerId !== this.selfId) {
-					this.pushPeerNotification(createPeerDropOutNotification(msg.player, 'dropout'));
+
+				const isSelf = msg.playerId === this.selfId;
+				if (isSelf) {
+					this.isFullscreen = false;
+					this.lastCanvas?.blur();
+					this.bridge.resetRaceToLobby();
+					this.ghostMarkers = [];
+					if (this.localTelemetry) {
+						this.localTelemetry = {
+							...this.localTelemetry,
+							levelId: -1,
+							lives: 0,
+							inGameplay: false,
+							isPaused: false
+						};
+					}
+				}
+
+				if (!this.practiceMode) {
+					if (reason === 'gameover') {
+						this.pushPeerNotification(
+							createPeerDropOutNotification(msg.player, 'gameover', isSelf)
+						);
+					} else if (!isSelf) {
+						this.pushPeerNotification(
+							createPeerDropOutNotification(msg.player, 'dropout', false)
+						);
+					}
 				}
 				break;
 			}
@@ -1356,7 +1398,8 @@ export class RaceStore {
 					lives: 3,
 					levelSplits: {},
 					finishedMs: null,
-					droppedOut: false
+					droppedOut: false,
+					dnfReason: null
 				}));
 				if (this.engineStarted && this.assetsLoaded[msg.episode]) {
 					this.bridge.launchEpisode(msg.episode);
@@ -1381,7 +1424,8 @@ export class RaceStore {
 					lives: 3,
 					levelSplits: {},
 					finishedMs: null,
-					droppedOut: false
+					droppedOut: false,
+					dnfReason: null
 				}));
 				break;
 			}
@@ -1403,7 +1447,8 @@ export class RaceStore {
 					lives: 3,
 					levelSplits: {},
 					finishedMs: null,
-					droppedOut: false
+					droppedOut: false,
+					dnfReason: null
 				}));
 				break;
 			}
@@ -1443,7 +1488,8 @@ export class RaceStore {
 						lives: 3,
 						levelSplits: nextSplits,
 						finishedMs: null,
-						droppedOut: false
+						droppedOut: false,
+						dnfReason: null
 					};
 				});
 
@@ -1474,7 +1520,8 @@ export class RaceStore {
 					lives: 3,
 					levelSplits: {},
 					finishedMs: null,
-					droppedOut: false
+					droppedOut: false,
+					dnfReason: null
 				}));
 				this.bridge.resetRaceToLobby();
 				this.bridge.clearAllGhosts();
@@ -1556,6 +1603,11 @@ export class RaceStore {
 	}
 
 	private handleInGameLevelStart(targetLevel: number) {
+		if (this.isRaceLockedOut) {
+			this.bridge.resetRaceToLobby();
+			this.lastCanvas?.blur();
+			return;
+		}
 		if (this.practiceMode) {
 			if (this.raceStartAt === null || this.status === 'lobby') {
 				this.serverClockOffsetMs = 0;

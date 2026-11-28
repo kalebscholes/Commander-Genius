@@ -174,7 +174,13 @@
 	<div class="dos-body sb-wrap">
 		{#if store.selfDroppedOut}
 			<div class="spectator-banner">
-				<span>[ YOU DROPPED OUT (DNF) — SPECTATING LIVE RACE ]</span>
+				<span>
+					{#if store.selfDnfReason === 'gameover'}
+						[ OUT OF LIVES (DNF) — RESTART DISABLED · SPECTATING LIVE RACE ]
+					{:else}
+						[ YOU DROPPED OUT (DNF) — SPECTATING LIVE RACE ]
+					{/if}
+				</span>
 				<div class="spectator-actions">
 					{#if store.isHost}
 						<button type="button" class="dos-btn sb-btn" onclick={() => store.resetRace()}>
@@ -209,6 +215,8 @@
 						{@const splits = splitEntries(p.levelSplits)}
 						{@const isSelf = p.playerId === store.selfId}
 						{@const isDnf = Boolean(p.droppedOut)}
+						{@const isGameOverDnf = isDnf && p.dnfReason === 'gameover'}
+						{@const isForfeitDnf = isDnf && !isGameOverDnf}
 						{@const isExpanded = Boolean(expandedIds[p.playerId])}
 						{@const celebration = celebrations[p.playerId]}
 						{@const accumMs = store.getAccumulatedTimeMs(p)}
@@ -260,7 +268,9 @@
 								{/if}
 							</td>
 							<td class="num">
-								{#if isDnf}
+								{#if isGameOverDnf}
+									<span class="ega-text-red">OUT OF LIVES</span>
+								{:else if isForfeitDnf}
 									<span class="ega-text-red">DROPPED</span>
 								{:else if accumMs !== null}
 									<span class={p.finishedMs !== null ? 'ega-text-green' : 'ega-text-yellow'}>
@@ -270,8 +280,8 @@
 									<span class="muted">--:--.--</span>
 								{/if}
 							</td>
-							<td class="num ega-text-cyan">{isDnf ? '--' : formatScore(totalScore)}</td>
-							<td class="num">{isDnf ? '--' : stageCount}</td>
+							<td class="num ega-text-cyan">{isForfeitDnf ? '--' : formatScore(totalScore)}</td>
+							<td class="num">{isForfeitDnf ? '--' : stageCount}</td>
 						</tr>
 
 						{#if isExpanded}
@@ -285,11 +295,15 @@
 										<div class="details-head">
 											<span>{p.name} — LEVEL BREAKDOWN</span>
 											<span class={isDnf ? 'ega-text-red' : 'ega-text-cyan'}>
-												{isDnf ? 'STATUS: DROPPED OUT (DNF)' : `NOW: ${formatLevelName(store.episode, p.levelId)}`}
+												{isGameOverDnf
+													? 'STATUS: OUT OF LIVES (DNF)'
+													: isForfeitDnf
+														? 'STATUS: DROPPED OUT (DNF)'
+														: `NOW: ${formatLevelName(store.episode, p.levelId)}`}
 											</span>
 										</div>
 
-										{#if !isDnf}
+										{#if !isForfeitDnf}
 											<div class="details-objectives">
 												{#if store.episode === 1}
 													<span class="obj-label">SHIP PARTS:</span>
@@ -313,13 +327,15 @@
 											</div>
 										{/if}
 
-										{#if isDnf}
+										{#if isForfeitDnf}
 											<div class="details-empty ega-text-red">
 												RACER FORFEITED THIS RACE (PROGRESS ERASED).
 											</div>
 										{:else if splits.length === 0 && !inActiveUnfinishedStage}
 											<div class="details-empty">
-												NO STAGES COMPLETED YET.
+												{isGameOverDnf
+													? 'LOST ALL LIVES BEFORE CLEARING A STAGE.'
+													: 'NO STAGES COMPLETED YET.'}
 											</div>
 										{:else}
 											<table class="level-table">

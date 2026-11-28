@@ -95,6 +95,10 @@
 	});
 </script>
 
+<svelte:head>
+	<meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+</svelte:head>
+
 <ConfigModal
 	open={configOpen}
 	onClose={() => (configOpen = false)}
@@ -150,21 +154,26 @@
 				{store}
 				onOpenConfig={() => (configOpen = true)}
 				onRequestDropOut={openDropOutModal}
+				onLeaveRoom={confirmLeaveRoom}
 			/>
 			<OverworldMap {store} />
 		</div>
 
 		<div class="side-col">
-			<SplitsHud {store} />
-			{#if store.showLiveScoreboard}
-				<Scoreboard
-					{store}
-					onRequestDropOut={openDropOutModal}
-					onLeaveRoom={confirmLeaveRoom}
-				/>
-			{:else}
-				<RaceLobby {store} onRequestDropOut={openDropOutModal} />
-			{/if}
+			<div class="clock-slot">
+				<SplitsHud {store} />
+			</div>
+			<div class="panel-slot">
+				{#if store.showLiveScoreboard}
+					<Scoreboard
+						{store}
+						onRequestDropOut={openDropOutModal}
+						onLeaveRoom={confirmLeaveRoom}
+					/>
+				{:else}
+					<RaceLobby {store} onRequestDropOut={openDropOutModal} />
+				{/if}
+			</div>
 		</div>
 	</div>
 </div>
@@ -217,6 +226,22 @@
 	@media (max-width: 980px) {
 		.race-grid {
 			grid-template-columns: 1fr;
+		}
+
+		.side-col {
+			display: contents;
+		}
+
+		.clock-slot {
+			order: -1;
+		}
+
+		.main-col {
+			order: 0;
+		}
+
+		.panel-slot {
+			order: 1;
 		}
 	}
 </style>
