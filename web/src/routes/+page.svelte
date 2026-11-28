@@ -4,6 +4,7 @@
 	import { EPISODE_META } from '#lib/theme/ega';
 	import type { VorticonEpisode } from '#lib/net/protocol';
 	import { assetVault } from '#lib/assets/assetVault.svelte';
+	import { saveStateVault } from '#lib/practice/saveStateVault.svelte';
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
@@ -17,6 +18,7 @@
 
 	onMount(() => {
 		void assetVault.init();
+		void saveStateVault.init();
 	});
 
 	$effect(() => {
@@ -38,6 +40,11 @@
 		if (!assetVault.assetsLoaded[selectedEpisode]) return;
 		const code = generateRoomCode();
 		void goto(`/race/${code}?ep=${selectedEpisode}`);
+	}
+
+	function enterPractice() {
+		if (!assetVault.assetsLoaded[selectedEpisode]) return;
+		void goto(`/practice?ep=${selectedEpisode}`);
 	}
 
 	function joinRoom(e: Event) {
@@ -89,9 +96,9 @@
 					{#if !assetVault.initialized}
 						SCANNING LOCAL ASSET CACHE...
 					{:else if !assetVault.anyLoaded}
-						LOAD EPISODE ASSETS BELOW TO CREATE A RACE ROOM
+						LOAD EPISODE ASSETS BELOW TO CREATE A RACE ROOM OR PRACTICE
 					{:else}
-						SELECT MISSION OR ENTER ROOM CODE
+						SELECT MISSION, PRACTICE SOLO, OR ENTER ROOM CODE
 					{/if}
 				</span>
 				<span class="dos-cursor"></span>
@@ -208,6 +215,40 @@
 						</button>
 					</div>
 				</form>
+			</div>
+
+			<!-- Solo Practice Mode -->
+			<div class="dos-window dos-window--dark practice-banner">
+				<div class="dos-titlebar">
+					<span>3. SOLO PRACTICE MODE (OFFLINE SAVE STATES)</span>
+					<span>
+						SAVES: {saveStateVault.totalCount} LOCAL
+						{#if saveStateVault.countByEpisode[selectedEpisode] > 0}
+							({saveStateVault.countByEpisode[selectedEpisode]} EP{selectedEpisode})
+						{/if}
+					</span>
+				</div>
+				<div class="dos-body practice-banner-body">
+					<p class="note-text">
+						TRAIN ANY STAGE AT ANY DIFFICULTY WITH UNLIMITED LOCAL BROWSER SAVE STATES, INSTANT
+						QUICK-SAVE (<strong class="ega-text-yellow">[</strong>) / QUICK-LOAD (<strong class="ega-text-yellow">]</strong>),
+						AND .CX FILE EXPORT/IMPORT. EXCLUDED FROM HIGH SCORES.
+					</p>
+					<button
+						type="button"
+						class="dos-btn dos-btn--primary practice-launch-btn"
+						disabled={!canCreateSelected}
+						onclick={enterPractice}
+					>
+						{#if !assetVault.anyLoaded}
+							[ LOAD ASSETS FIRST ]
+						{:else if !canCreateSelected}
+							[ NEED EP{selectedEpisode} ASSETS ]
+						{:else}
+							[ ENTER EP{selectedEpisode} PRACTICE ]
+						{/if}
+					</button>
+				</div>
 			</div>
 		</div>
 	</div>
@@ -372,5 +413,22 @@
 		margin: 0;
 		font-size: 12px;
 		color: var(--ega-lgrey);
+	}
+
+	.practice-banner-body {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+
+	.practice-banner-body .note-text {
+		flex: 1;
+		min-width: 240px;
+	}
+
+	.practice-launch-btn {
+		white-space: nowrap;
 	}
 </style>

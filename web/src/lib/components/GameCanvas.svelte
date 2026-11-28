@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { RaceStore } from '../net/raceStore.svelte';
+	import { saveStateVault } from '../practice/saveStateVault.svelte';
 	import { formatMoveBindingLabel, formatSdlKeyLabel } from '../input/keybindings';
 	import GhostOverlay from './GhostOverlay.svelte';
 
@@ -16,6 +17,7 @@
 	let initError = $state<string | null>(null);
 
 	const countdownSec = $derived(Math.ceil(store.countdownRemainingMs / 1000));
+	const hasQuickSave = $derived(saveStateVault.getQuickSave(store.episode) !== null);
 	const moveLabel = $derived(formatMoveBindingLabel(store.activeBindings, store.browserOS));
 	const jumpLabel = $derived(formatSdlKeyLabel(store.activeBindings.jump, store.browserOS));
 	const pogoLabel = $derived(formatSdlKeyLabel(store.activeBindings.pogo, store.browserOS));
@@ -55,13 +57,34 @@
 					{/if}
 				</button>
 			{/if}
-			<button
-				type="button"
-				class="dos-btn"
-				onclick={() => store.toggleGhostLabels()}
-			>
-				{store.showGhostLabels ? '[ LABELS: ON ]' : '[ LABELS: OFF ]'}
-			</button>
+			{#if store.practiceMode}
+				<button
+					type="button"
+					class="dos-btn"
+					disabled={!store.inGameplay || store.saveBusy}
+					title="Quick Save ([)"
+					onclick={() => void store.quickSave()}
+				>
+					[ [: Q-SAVE ]
+				</button>
+				<button
+					type="button"
+					class="dos-btn"
+					disabled={!hasQuickSave || store.saveBusy || !store.wasmReady}
+					title="Quick Load (])"
+					onclick={() => void store.quickLoad()}
+				>
+					[ ]: Q-LOAD ]
+				</button>
+			{:else}
+				<button
+					type="button"
+					class="dos-btn"
+					onclick={() => store.toggleGhostLabels()}
+				>
+					{store.showGhostLabels ? '[ LABELS: ON ]' : '[ LABELS: OFF ]'}
+				</button>
+			{/if}
 			<button
 				type="button"
 				class="dos-btn"
@@ -89,7 +112,7 @@
 				oncontextmenu={(e) => e.preventDefault()}
 			></canvas>
 
-			{#if store.engineStarted && store.showGhostLabels}
+			{#if store.engineStarted && store.showGhostLabels && !store.practiceMode}
 				<GhostOverlay
 					markers={store.ghostMarkers}
 					localLevelId={store.localTelemetry?.levelId ?? -1}
@@ -103,7 +126,7 @@
 			{#if !store.engineStarted}
 				<div class="canvas-overlay">
 					<div class="dos-window dos-window--dark overlay-card">
-						<div class="dos-titlebar">STANDBY</div>
+						<div class="dos-titlebar">{store.practiceMode ? 'PRACTICE STANDBY' : 'STANDBY'}</div>
 						<div class="dos-body overlay-body">
 							{#if !store.wasmReady}
 								<p class="ega-text-cyan">INITIALIZING WEBASSEMBLY RUNTIME...</p>
@@ -116,6 +139,26 @@
 										[ OPEN ASSET CONFIG ]
 									</button>
 								{/if}
+							{:else if store.practiceMode}
+								<p class="ega-text-green">
+									ASSETS READY. WARP TO ANY STAGE, LOAD A SAVED STATE ON THE RIGHT, OR BOOT THE TITLE SCREEN.
+								</p>
+								<div class="overlay-btn-row">
+									<button
+										type="button"
+										class="dos-btn dos-btn--primary"
+										onclick={() => store.startPracticeStage(store.startLevel)}
+									>
+										[ START PRACTICE ]
+									</button>
+									<button
+										type="button"
+										class="dos-btn"
+										onclick={() => store.launchEngine()}
+									>
+										[ BOOT KEEN{store.episode}.EXE ]
+									</button>
+								</div>
 							{:else if store.connected && !store.allPlayersReady}
 								<p class="ega-text-yellow">
 									ASSETS LOADED. ALL RACERS MUST PRESS [ {store.lobbyHotkeys.readyLabel} - READY UP ] ({store.readyCount}/{store.players.length} READY).
@@ -215,6 +258,13 @@
 
 	.overlay-body p {
 		margin: 0;
+	}
+
+	.overlay-btn-row {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 8px;
 	}
 
 	.countdown-box {

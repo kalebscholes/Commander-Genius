@@ -18,6 +18,18 @@ import {
 import { assetVault } from '../assets/assetVault.svelte';
 import { highScoresStore } from '../scores/highScores.svelte';
 import {
+	generateSaveStateId,
+	makeQuickSaveId,
+	saveStateVault,
+	type PracticeSaveRecord
+} from '../practice/saveStateVault.svelte';
+import {
+	buildSaveFilename,
+	captureCanvasThumbnail,
+	formatDefaultSaveName,
+	parseSaveXmlMetadata
+} from '../practice/saveStateIo';
+import {
 	countCompletedLevels,
 	generateRandomCallsign,
 	pickRandomSwatch,
@@ -71,6 +83,9 @@ export interface GhostOverlayMarker {
 
 export class RaceStore {
 	roomId = $state('');
+	practiceMode = $state(false);
+	saveBusy = $state(false);
+	saveStatusMsg = $state<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null);
 	connected = $state(false);
 	connectionError = $state<string | null>(null);
 	errors = $state<DosErrorEntry[]>([]);
@@ -236,6 +251,11 @@ export class RaceStore {
 	private socket: RaceSocket | null = null;
 	private telemetryTimer: ReturnType<typeof setInterval> | null = null;
 	private clockRaf: number | null = null;
+	private pendingSaveLoad: {
+		resolve: (status: number) => void;
+		timeout: ReturnType<typeof setTimeout>;
+	} | null = null;
+	private saveStatusTimer: ReturnType<typeof setTimeout> | null = null;
 
 	constructor() {
 		this.initBrowserControls();
@@ -329,6 +349,7 @@ export class RaceStore {
 
 	connect(roomId: string, initialEpisode?: VorticonEpisode) {
 		this.disconnect();
+		this.practiceMode = false;
 		this.roomId = roomId;
 		this.connectionError = null;
 		if (initialEpisode) {
@@ -374,6 +395,30 @@ export class RaceStore {
 		this.startLoops();
 	}
 
+	enterPractice(initialEpisode?: VorticonEpisode) {
+		this.disconnect();
+		this.practiceMode = true;
+		this.roomId = 'PRACTICE';
+		this.connectionError = null;
+		this.status = 'lobby';
+		this.raceStartAt = null;
+		this.rngSeed = null;
+		this.resetPauseClock();
+		if (initialEpisode) {
+			this.episode = initialEpisode;
+		}
+		void assetVault.init().then((detected) => {
+			if (!detected[this.episode]) {
+				const firstLoaded = ([1, 2, 3] as VorticonEpisode[]).find((ep) => detected[ep]);
+				if (firstLoaded) {
+					this.episode = firstLoaded;
+				}
+			}
+		});
+		void saveStateVault.init();
+		this.startLoops();
+	}
+
 	disconnect() {
 		if (this.telemetryTimer) {
 			clearInterval(this.telemetryTimer);
@@ -383,6 +428,15 @@ export class RaceStore {
 			cancelAnimationFrame(this.clockRaf);
 			this.clockRaf = null;
 		}
+		if (this.pendingSaveLoad) {
+			clearTimeout(this.pendingSaveLoad.timeout);
+			this.pendingSaveLoad.resolve(0);
+			this.pendingSaveLoad = null;
+		}
+		if (this.saveStatusTimer) {
+			clearTimeout(this.saveStatusTimer);
+			this.saveStatusTimer = null;
+		}
 		if (this.socket) {
 			this.socket.close();
 			this.socket = null;
@@ -390,6 +444,380 @@ export class RaceStore {
 		this.connected = false;
 		this.ghostMarkers = [];
 		this.peerWorldPos = {};
+	}
+
+	private setSaveStatus(kind: 'ok' | 'err' | 'info', text: string, ttlMs = 4500) {
+		if (this.saveStatusTimer) {
+			clearTimeout(this.saveStatusTimer);
+			this.saveStatusTimer = null;
+		}
+		this.saveStatusMsg = { kind, text };
+		if (ttlMs > 0) {
+			this.saveStatusTimer = setTimeout(() => {
+				this.saveStatusMsg = null;
+				this.saveStatusTimer = null;
+			}, ttlMs);
+		}
+	}
+
+	focusGameCanvas() {
+		this.lastCanvas?.focus();
+	}
+
+	setPracticeEpisode(ep: VorticonEpisode) {
+		if (!this.practiceMode || !this.assetsLoaded[ep]) return;
+		if (this.episode === ep) return;
+		this.episode = ep;
+		this.startLevel = 0;
+		this.status = 'lobby';
+		this.raceStartAt = null;
+		this.resetPauseClock();
+		if (this.engineStarted) {
+			this.bridge.launchEpisode(ep);
+		}
+		this.setSaveStatus('info', `SWITCHED TO EPISODE ${ep}`);
+	}
+
+	setPracticeDifficulty(difficulty: GameDifficulty) {
+		if (!this.practiceMode) return;
+		this.difficulty = difficulty;
+		if (this.wasmReady) {
+			this.bridge.setGameDifficulty(difficulty);
+		}
+	}
+
+	startPracticeStage(level: number) {
+		if (!this.practiceMode || !this.wasmReady || !this.hasEpisodeAssets) return;
+		const clamped = Math.max(0, Math.min(16, Math.round(level)));
+		this.startLevel = clamped;
+		this.bridge.setGameDifficulty(this.difficulty);
+		if (!this.engineStarted) {
+			this.launchEngine();
+		}
+		const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
+		this.rngSeed = seed;
+		this.serverClockOffsetMs = 0;
+		this.raceStartAt = Date.now();
+		this.resetPauseClock();
+		this.status = 'racing';
+		this.bridge.clearAllGhosts();
+		this.bridge.startRaceAtLevel(0, seed, clamped);
+		this.focusGameCanvas();
+	}
+
+	resetPracticeTimer() {
+		if (!this.practiceMode) return;
+		this.serverClockOffsetMs = 0;
+		this.resetPauseClock();
+		if (this.inGameplay || this.status === 'racing') {
+			this.raceStartAt = Date.now();
+			this.status = 'racing';
+		} else {
+			this.raceStartAt = null;
+		}
+	}
+
+	returnPracticeToTitle() {
+		if (!this.practiceMode || !this.engineStarted) return;
+		this.status = 'lobby';
+		this.raceStartAt = null;
+		this.resetPauseClock();
+		this.bridge.resetRaceToLobby();
+		if (this.localTelemetry) {
+			this.localTelemetry = {
+				...this.localTelemetry,
+				levelId: -1,
+				inGameplay: false,
+				isPaused: false
+			};
+		}
+	}
+
+	private waitForSaveLoadCompletion(timeoutMs = 4500): Promise<number> {
+		if (this.pendingSaveLoad) {
+			clearTimeout(this.pendingSaveLoad.timeout);
+			this.pendingSaveLoad.resolve(0);
+			this.pendingSaveLoad = null;
+		}
+		return new Promise<number>((resolve) => {
+			const timeout = setTimeout(() => {
+				if (this.pendingSaveLoad) {
+					this.pendingSaveLoad = null;
+					resolve(0);
+				}
+			}, timeoutMs);
+			this.pendingSaveLoad = { resolve, timeout };
+		});
+	}
+
+	private waitForEpisodeReady(targetEpisode: VorticonEpisode, timeoutMs = 8000): Promise<boolean> {
+		const isReadyNow = () =>
+			this.engineStarted &&
+			(this.worldMap?.episode === targetEpisode ||
+				this.localTelemetry?.episode === targetEpisode);
+
+		if (isReadyNow()) return Promise.resolve(true);
+
+		return new Promise<boolean>((resolve) => {
+			const deadline = Date.now() + timeoutMs;
+			const timer = setInterval(() => {
+				if (isReadyNow()) {
+					clearInterval(timer);
+					resolve(true);
+				} else if (Date.now() >= deadline) {
+					clearInterval(timer);
+					resolve(false);
+				}
+			}, 60);
+		});
+	}
+
+	async savePracticeState(
+		customName?: string,
+		opts: { overwriteId?: string; isQuickSave?: boolean } = {}
+	): Promise<PracticeSaveRecord | null> {
+		if (!this.practiceMode) return null;
+		if (!this.wasmReady || !this.engineStarted || !this.inGameplay || !this.localTelemetry) {
+			this.setSaveStatus('err', 'ENTER GAMEPLAY FIRST BEFORE SAVING STATE');
+			return null;
+		}
+		if (this.saveBusy) return null;
+
+		const snap = this.localTelemetry;
+		const ep: VorticonEpisode =
+			snap.episode === 1 || snap.episode === 2 || snap.episode === 3
+				? (snap.episode as VorticonEpisode)
+				: this.episode;
+		const existing = opts.overwriteId
+			? saveStateVault.getState(opts.overwriteId)
+			: opts.isQuickSave
+				? saveStateVault.getQuickSave(ep)
+				: null;
+
+		const fallbackName = opts.isQuickSave
+			? `QUICK SAVE (EP${ep})`
+			: formatDefaultSaveName(ep, snap.levelId, snap.score);
+		const label = (customName?.trim() || existing?.name || fallbackName).slice(0, 48);
+		const thumbnailDataUrl = captureCanvasThumbnail(this.lastCanvas);
+
+		this.saveBusy = true;
+		try {
+			const completionPromise = this.waitForSaveLoadCompletion(4500);
+			const queued = this.bridge.saveGameSlot(1, label);
+			if (!queued) {
+				this.setSaveStatus('err', 'ENGINE REJECTED SAVE REQUEST');
+				return null;
+			}
+
+			const status = await completionPromise;
+			if (status !== 1) {
+				this.setSaveStatus('err', status === -1 ? 'ENGINE FAILED TO WRITE SAVE XML' : 'SAVE TIMED OUT');
+				return null;
+			}
+
+			const xmlBytes = this.bridge.readSaveSlotXml(ep, 1);
+			if (!xmlBytes || xmlBytes.byteLength === 0) {
+				this.setSaveStatus('err', 'SAVE XML NOT FOUND IN VFS AFTER WRITE');
+				return null;
+			}
+
+			const now = Date.now();
+			const record: PracticeSaveRecord = {
+				id: opts.isQuickSave
+					? makeQuickSaveId(ep)
+					: (opts.overwriteId ?? generateSaveStateId()),
+				isQuickSave: Boolean(opts.isQuickSave),
+				name: label,
+				episode: ep,
+				levelId: snap.levelId >= 0 ? snap.levelId : 0,
+				difficulty: this.difficulty,
+				score: snap.score,
+				lives: snap.lives,
+				completedMask: snap.completedMask,
+				itemsMask: snap.itemsMask,
+				createdAt: existing?.createdAt ?? now,
+				updatedAt: now,
+				thumbnailDataUrl,
+				xmlBytes
+			};
+
+			const stored = await saveStateVault.putState(record);
+			const kb = (xmlBytes.byteLength / 1024).toFixed(1);
+			this.setSaveStatus('ok', `SAVED "${stored.name}" (${kb} KB)`);
+			this.focusGameCanvas();
+			return stored;
+		} finally {
+			this.saveBusy = false;
+		}
+	}
+
+	async quickSave(): Promise<PracticeSaveRecord | null> {
+		return this.savePracticeState(undefined, { isQuickSave: true });
+	}
+
+	async loadPracticeState(id: string): Promise<boolean> {
+		if (!this.practiceMode) return false;
+		if (!this.wasmReady) {
+			this.setSaveStatus('err', 'WASM RUNTIME STILL LOADING');
+			return false;
+		}
+		if (this.saveBusy) return false;
+
+		const record = saveStateVault.getState(id);
+		if (!record) {
+			this.setSaveStatus('err', 'SAVE STATE NOT FOUND');
+			return false;
+		}
+		if (!this.assetsLoaded[record.episode]) {
+			this.setSaveStatus('err', `NEED EP${record.episode} ASSETS TO LOAD "${record.name}"`);
+			return false;
+		}
+
+		this.saveBusy = true;
+		try {
+			const needsBoot = !this.engineStarted;
+			const needsEpisodeSwitch =
+				this.episode !== record.episode ||
+				(this.worldMap !== null && this.worldMap.episode !== record.episode);
+
+			if (needsBoot || needsEpisodeSwitch) {
+				this.setSaveStatus('info', `LOADING EP${record.episode} ENGINE FOR "${record.name}"...`, 8000);
+				this.episode = record.episode;
+				if (needsBoot) {
+					this.launchEngine();
+				} else {
+					this.bridge.launchEpisode(record.episode);
+				}
+				const ready = await this.waitForEpisodeReady(record.episode, 8000);
+				if (!ready) {
+					this.setSaveStatus('err', `TIMED OUT WAITING FOR EP${record.episode} ENGINE`);
+					return false;
+				}
+			}
+
+			const staged = this.bridge.writeSaveSlotXml(record.episode, 1, record.xmlBytes);
+			if (!staged) {
+				this.setSaveStatus('err', 'FAILED TO STAGE SAVE XML INTO VFS');
+				return false;
+			}
+
+			const completionPromise = this.waitForSaveLoadCompletion(5000);
+			const queued = this.bridge.loadGameSlot(1);
+			if (!queued) {
+				this.setSaveStatus('err', 'ENGINE REJECTED LOAD REQUEST');
+				return false;
+			}
+
+			const status = await completionPromise;
+			if (status !== 2) {
+				this.setSaveStatus(
+					'err',
+					status === -2 ? `CORRUPT OR INCOMPATIBLE SAVE "${record.name}"` : 'LOAD TIMED OUT'
+				);
+				return false;
+			}
+
+			this.difficulty = record.difficulty;
+			this.startLevel = record.levelId;
+			this.serverClockOffsetMs = 0;
+			this.raceStartAt = Date.now();
+			this.resetPauseClock();
+			this.status = 'racing';
+			this.setSaveStatus('ok', `LOADED "${record.name}"`);
+			this.focusGameCanvas();
+			return true;
+		} finally {
+			this.saveBusy = false;
+		}
+	}
+
+	async quickLoad(): Promise<boolean> {
+		const qs = saveStateVault.getQuickSave(this.episode);
+		if (!qs) {
+			this.setSaveStatus('err', `NO QUICK SAVE FOR EP${this.episode} YET (PRESS [ TO SAVE)`);
+			return false;
+		}
+		return this.loadPracticeState(qs.id);
+	}
+
+	async renamePracticeState(id: string, newName: string): Promise<void> {
+		const updated = await saveStateVault.renameState(id, newName);
+		if (updated) {
+			this.setSaveStatus('ok', `RENAMED TO "${updated.name}"`);
+		}
+	}
+
+	async deletePracticeState(id: string): Promise<void> {
+		const existing = saveStateVault.getState(id);
+		const ok = await saveStateVault.deleteState(id);
+		if (ok && existing) {
+			this.setSaveStatus('info', `DELETED "${existing.name}"`);
+		}
+	}
+
+	exportPracticeState(id: string): boolean {
+		const record = saveStateVault.getState(id);
+		if (!record || typeof document === 'undefined') return false;
+		const filename = buildSaveFilename(record.name, record.episode);
+		const copy = new Uint8Array(record.xmlBytes.byteLength);
+		copy.set(record.xmlBytes);
+		const blob = new Blob([copy.buffer], { type: 'application/xml' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = filename;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+		this.setSaveStatus('ok', `EXPORTED ${filename.toUpperCase()}`);
+		return true;
+	}
+
+	async importPracticeStateFiles(files: File[]): Promise<number> {
+		let imported = 0;
+		const errors: string[] = [];
+
+		for (const file of files) {
+			try {
+				const bytes = new Uint8Array(await file.arrayBuffer());
+				const baseName = file.name.replace(/\.(cx[1-3]|xml)$/i, '').trim() || 'IMPORTED SAVE';
+				const meta = parseSaveXmlMetadata(bytes, baseName);
+				const now = Date.now();
+				await saveStateVault.putState({
+					id: generateSaveStateId(),
+					isQuickSave: false,
+					name: meta.name,
+					episode: meta.episode,
+					levelId: meta.levelId,
+					difficulty: meta.difficulty,
+					score: meta.score,
+					lives: meta.lives,
+					completedMask: meta.completedMask,
+					itemsMask: meta.itemsMask,
+					createdAt: now,
+					updatedAt: now,
+					thumbnailDataUrl: null,
+					xmlBytes: bytes
+				});
+				imported++;
+			} catch (err) {
+				const reason = err instanceof Error ? err.message : String(err);
+				errors.push(`${file.name}: ${reason}`);
+			}
+		}
+
+		if (errors.length > 0) {
+			this.setSaveStatus(
+				imported > 0 ? 'info' : 'err',
+				imported > 0
+					? `IMPORTED ${imported} SAVE(S); ${errors.length} REJECTED (${errors[0]})`
+					: `IMPORT FAILED: ${errors[0]}`
+			);
+		} else if (imported > 0) {
+			this.setSaveStatus('ok', `IMPORTED ${imported} SAVE STATE(S)`);
+		}
+		return imported;
 	}
 
 	toggleGhostLabels() {
@@ -925,6 +1353,16 @@ export class RaceStore {
 	}
 
 	private handleInGameLevelStart(targetLevel: number) {
+		if (this.practiceMode) {
+			if (this.raceStartAt === null || this.status === 'lobby') {
+				this.serverClockOffsetMs = 0;
+				this.raceStartAt = Date.now();
+				this.resetPauseClock();
+				this.status = 'racing';
+			}
+			return;
+		}
+
 		// In level_by_level mode, entering any stage (1..16) initiates a countdown.
 		// In full_episode mode, starting a game/level while in lobby initiates a countdown,
 		// while mid-race transitions remain uninterrupted.
@@ -1000,11 +1438,17 @@ export class RaceStore {
 				if (snap.lastSaveLoadStatus === 1) {
 					void this.bridge.flushStorage();
 				}
+				if (this.pendingSaveLoad) {
+					const waiter = this.pendingSaveLoad;
+					this.pendingSaveLoad = null;
+					clearTimeout(waiter.timeout);
+					waiter.resolve(snap.lastSaveLoadStatus);
+				}
 			}
 
 			if (snap.scoreboardSeq !== this.lastScoreboardSeq) {
 				this.lastScoreboardSeq = snap.scoreboardSeq;
-				if (snap.lastCompletedLevel === 0 && snap.score > 0) {
+				if (!this.practiceMode && snap.lastCompletedLevel === 0 && snap.score > 0) {
 					const isGameOver = (snap.itemsMask & (1 << 5)) !== 0;
 					const ep =
 						snap.episode === 1 || snap.episode === 2 || snap.episode === 3

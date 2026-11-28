@@ -414,12 +414,15 @@ void VorticonEngine::pumpEvent(const std::shared_ptr<CEvent> &evPtr)
     {
         std::unique_ptr<CPlayGameVorticon> pgVort(new CPlayGameVorticon());
         pgVort->init();
-        pgVort->loadGame();
-        mpScene = std::move(pgVort);
-        mOpenedGamePlay = true;
-        gBehaviorEngine.setPause(false);
-        gEventManager.add( new CloseAllMenusEvent() );
-        WebBridge::notifySaveLoadEvent(true, true);
+        const bool ok = pgVort->loadXMLGameState();
+        if(ok)
+        {
+            mpScene = std::move(pgVort);
+            mOpenedGamePlay = true;
+            gBehaviorEngine.setPause(false);
+            gEventManager.add( new CloseAllMenusEvent() );
+        }
+        WebBridge::notifySaveLoadEvent(true, ok);
     }
     else if( std::dynamic_pointer_cast<const OpenMainMenuEvent>(evPtr) )
     {

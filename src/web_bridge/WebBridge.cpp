@@ -431,9 +431,7 @@ CG_WEB_EXPORT int32_t load_game_slot(int slot)
     if (slot < 1 || slot > gSaveGameController.getMaxNumofSaveSlots())
         return 0;
 
-    if (!gSaveGameController.hasSaveSlot(slot))
-        return 0;
-
+    g_telemetry.countdown_ms_remaining = 0;
     g_pending_load_slot = slot;
     g_pending_load_game = true;
     return 1;

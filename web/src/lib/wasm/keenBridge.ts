@@ -645,6 +645,46 @@ export class KeenWasmBridge {
 		return deleted;
 	}
 
+	getSaveSlotVfsPath(episode: VorticonEpisode, slot: number): string {
+		const clampedSlot = Math.max(1, Math.min(8, Math.floor(slot)));
+		return `/keen/save/games/keen${episode}/cksave${clampedSlot}.cx${episode}`;
+	}
+
+	readSaveSlotXml(episode: VorticonEpisode, slot: number): Uint8Array | null {
+		if (!this.mod) return null;
+		const path = this.getSaveSlotVfsPath(episode, slot);
+		try {
+			const data = this.mod.FS.readFile(path);
+			if (!data || data.byteLength === 0) return null;
+			return new Uint8Array(data);
+		} catch {
+			return null;
+		}
+	}
+
+	writeSaveSlotXml(episode: VorticonEpisode, slot: number, xmlBytes: Uint8Array): boolean {
+		if (!this.mod || xmlBytes.byteLength === 0) return false;
+		const path = this.getSaveSlotVfsPath(episode, slot);
+		const dir = path.slice(0, path.lastIndexOf('/'));
+		try {
+			this.mod.FS.mkdirTree(dir);
+			this.mod.FS.writeFile(path, xmlBytes);
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	deleteSaveSlotXml(episode: VorticonEpisode, slot: number): void {
+		if (!this.mod) return;
+		const path = this.getSaveSlotVfsPath(episode, slot);
+		try {
+			this.mod.FS.unlink(path);
+		} catch {
+			// Ignore missing file
+		}
+	}
+
 	async flushStorage(): Promise<void> {
 		await this.persistStorage();
 	}

@@ -311,10 +311,16 @@ std::string CSaveGameController::getSlotNameXML(const std::string &filename)
     using GsKit::ptree;
     ptree pt;
 
+    const std::string prevXmlFilename = m_stateXMLfilename;
     m_stateXMLfilename = filename;
 
     if(!gSaveGameController.loadXMLTree(pt))
+    {
+        m_stateXMLfilename = prevXmlFilename;
         return "";
+    }
+
+    m_stateXMLfilename = prevXmlFilename;
 
     /// Load the nodes and retrieve the data as needed
     return pt.get<std::string>("GameState.<xmlattr>.name", "unknown");
@@ -570,6 +576,7 @@ bool CSaveGameController::saveXMLTree(GsKit::ptree &pt)
     write_xml( StateFile, pt );
 #else
     write_xml(m_stateXMLfilename, pt);
+    return IsFileAvailable(m_stateXMLfilename);
 #endif
 
     return true;

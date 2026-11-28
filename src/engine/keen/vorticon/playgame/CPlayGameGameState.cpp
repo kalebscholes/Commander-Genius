@@ -11,6 +11,7 @@
 #include <base/interface/Base64.h>
 
 #include <base/interface/property_tree/property_tree.h>
+#include "web_bridge/CGhostPlayer.h"
 
 ///////////////////////////
 // Game State Management //
@@ -63,9 +64,16 @@ bool CPlayGameVorticon::loadXMLGameState()
     if(!Maploader.load(m_Episode, m_Level, m_Gamepath, loadmusic, false))
       return false;
 
+    gSaveGameController.setLevel(m_Level);
+    mMap->setLevel(m_Level);
+    if(mMap && mMap->m_worldmap)
+    {
+        WebBridge::captureWorldMap(m_Episode, mMap);
+    }
+
     mCurMusicTrack = gMusicPlayer.getCurTrack();
 
-    m_level_command = START_LEVEL;
+    m_level_command = (m_Level == WORLD_MAP_LEVEL_VORTICON) ? GOTO_WORLD_MAP : START_LEVEL;
 
 
     // Empty container of the levels so we loaded the ones from our states
@@ -175,6 +183,9 @@ bool CPlayGameVorticon::loadXMLGameState()
     base64Decode( reinterpret_cast<gs_byte*>(mpLevelCompleted), b64text);
 
 
+    if(m_Player.empty())
+        return false;
+
     // adjust camera settings
     int p_idx = 0;
     for(auto &player : m_Player)
@@ -201,12 +212,14 @@ bool CPlayGameVorticon::loadXMLGameState()
 
     gBehaviorEngine.setNumPlayers(m_Player.size());
 
+    const bool isDark = stateNode.get<bool>("dark", false);
+    mMap->m_Dark = isDark;
 
     mpObjectAI.reset( new CVorticonSpriteObjectAI(mMap, mSpriteObjectContainer, m_Player,
-                              gBehaviorEngine.numPlayers(), m_Episode, m_Level,mMap->m_Dark) );
+                              gBehaviorEngine.numPlayers(), m_Episode, m_Level, mMap->m_Dark) );
     setupPlayers();
 
-    mMap->m_Dark = stateNode.get<bool>("dark", false);
+    mMap->m_Dark = isDark;
     gGraphics.Palette.setdark(mMap->m_Dark);
 
     m_Player[0].mpCamera->reAdjust();
@@ -303,9 +316,7 @@ bool CPlayGameVorticon::saveXMLGameState()
     stateNode.put("complete", base64Encode( (gs_byte*)(mpLevelCompleted), MAX_LEVELS_VORTICON) );    
 
     CSaveGameController &savedGame = gSaveGameController;
-    savedGame.saveXMLTree(pt);
-
-    return true;
+    return savedGame.saveXMLTree(pt);
 }
 
 
