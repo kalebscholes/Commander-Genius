@@ -71,6 +71,7 @@ namespace WebBridge
     void notifySaveLoadEvent(bool is_load, bool success);
 
     void setPausedState(bool paused);
+    bool isCompetitiveRaceLocked();
     void notifyLevelStartFromGame(int level_id);
     void notifyScoreboardEvent(int completed_level, int score, bool is_game_over);
     void notifyControlsChanged();

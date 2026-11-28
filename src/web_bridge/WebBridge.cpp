@@ -104,6 +104,7 @@ namespace
     int g_pending_episode = 0;
 
     int g_selected_difficulty = static_cast<int>(NORMAL);
+    bool g_competitive_race_lock = false;
 
     bool g_pending_save_game = false;
     int g_pending_save_slot = 0;
@@ -406,6 +407,11 @@ CG_WEB_EXPORT void set_game_difficulty(int difficulty)
     const int clamped = std::clamp(difficulty, static_cast<int>(EASY), static_cast<int>(ELITE));
     g_selected_difficulty = clamped;
     gBehaviorEngine.mDifficulty = static_cast<Difficulty>(clamped);
+}
+
+CG_WEB_EXPORT void set_competitive_race_lock(int locked)
+{
+    g_competitive_race_lock = (locked != 0);
 }
 
 CG_WEB_EXPORT int32_t save_game_slot(int slot, const char* name)
@@ -969,6 +975,11 @@ void notifySaveLoadEvent(bool is_load, bool success)
 void setPausedState(bool paused)
 {
     g_telemetry.is_paused = paused ? 1u : 0u;
+}
+
+bool isCompetitiveRaceLocked()
+{
+    return g_competitive_race_lock;
 }
 
 void notifyLevelStartFromGame(int level_id)

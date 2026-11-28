@@ -123,6 +123,7 @@ export class KeenWasmBridge {
 	private fnResetRaceToLobby: (() => void) | null = null;
 	private fnLaunchEpisode: ((episode: number) => void) | null = null;
 	private fnSetGameDifficulty: ((difficulty: number) => void) | null = null;
+	private fnSetCompetitiveRaceLock: ((locked: number) => void) | null = null;
 	private fnSetControlPreset: ((preset: number, applyNow: number) => void) | null = null;
 	private fnGetControlKeysym: ((command: number) => number) | null = null;
 	private fnSaveGameSlot: ((slot: number, name: string) => number) | null = null;
@@ -229,6 +230,9 @@ export class KeenWasmBridge {
 		) => void;
 		this.fnSetGameDifficulty = mod.cwrap('set_game_difficulty', null, ['number']) as (
 			difficulty: number
+		) => void;
+		this.fnSetCompetitiveRaceLock = mod.cwrap('set_competitive_race_lock', null, ['number']) as (
+			locked: number
 		) => void;
 		this.fnSetControlPreset = mod.cwrap('set_control_preset', null, ['number', 'number']) as (
 			preset: number,
@@ -609,6 +613,10 @@ export class KeenWasmBridge {
 
 	setGameDifficulty(difficulty: GameDifficulty) {
 		this.fnSetGameDifficulty?.(difficulty);
+	}
+
+	setCompetitiveRaceLock(locked: boolean) {
+		this.fnSetCompetitiveRaceLock?.(locked ? 1 : 0);
 	}
 
 	hasSaveSlot(slot: number): boolean {

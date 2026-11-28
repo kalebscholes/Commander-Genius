@@ -23,12 +23,14 @@
 #include "engine/core/mode/Scene.h"
 #include "SelectionMenu.h"
 #include "CHelpMenu.h"
+#include "web_bridge/CGhostPlayer.h"
 
 void MainMenu::createGameMenu( const bool openedGamePlay, 
                                const Style style,
                                const bool singlePlayer,
                                const std::string_view &engineName )
 {
+    const bool competitiveLocked = WebBridge::isCompetitiveRaceLocked();
     GsButton *button = nullptr;
 
     if(singlePlayer)
@@ -43,6 +45,11 @@ void MainMenu::createGameMenu( const bool openedGamePlay,
         button = new GameButton( "New Game",
                  new OpenMenuEvent(
                      new CPlayersSelection<NewGamePlayersEvent>(true, style) ), style );
+    }
+
+    if(competitiveLocked)
+    {
+        button->enable(false);
     }
 
 	mpMenuDialog->add( button );
@@ -63,6 +70,7 @@ void MainMenu::createGameMenu( const bool openedGamePlay,
     saveButton->enable(openedGamePlay);
 #endif
 
+    const size_t configureIdx = mpMenuDialog->getWidgetList().size();
     mpMenuDialog->add(new GameButton( "Configure",
                                              new OpenMenuEvent( new SettingsMenu(style, engineName) ),
                                              style) );
@@ -107,15 +115,19 @@ void MainMenu::createGameMenu( const bool openedGamePlay,
                                           style) );        
     }
 
-    mpMenuDialog->add(new GameButton( "Quit",
+    auto quitButton = mpMenuDialog->add(new GameButton( "Quit",
                                       new OpenMenuEvent(
                                           new QuitMenu(openedGamePlay, style) ),
                                       style ) );
+    if(competitiveLocked)
+    {
+        quitButton->enable(false);
+    }
 
     setMenuLabel("MAINMENULABEL");
 
     mpMenuDialog->fit();
-    select(1);
+    select(competitiveLocked ? configureIdx : 1);
 }
 
 void MainMenu::ponder(const float dt)

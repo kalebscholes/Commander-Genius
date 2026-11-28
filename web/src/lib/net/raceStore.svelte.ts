@@ -459,6 +459,7 @@ export class RaceStore {
 		this.raceStartAt = null;
 		this.rngSeed = null;
 		this.resetPauseClock();
+		this.syncCompetitiveMenuLock();
 		if (initialEpisode) {
 			this.episode = initialEpisode;
 		}
@@ -501,6 +502,7 @@ export class RaceStore {
 		this.ghostMarkers = [];
 		this.peerWorldPos = {};
 		this.clearPeerNotifications();
+		this.bridge.setCompetitiveRaceLock(false);
 	}
 
 	setFullscreen(active: boolean) {
@@ -982,6 +984,7 @@ export class RaceStore {
 
 			this.wasmReady = true;
 			this.bridge.setGameDifficulty(this.difficulty);
+			this.syncCompetitiveMenuLock();
 			const presetToStage: ControlPresetId =
 				this.controlMode === 'custom'
 					? getDefaultPresetForOS(this.browserOS)
@@ -1059,6 +1062,7 @@ export class RaceStore {
 		try {
 			const alreadyStarted = this.engineStarted;
 			this.bridge.setGameDifficulty(this.difficulty);
+			this.syncCompetitiveMenuLock();
 			this.bridge.startEngine(this.episode);
 			this.engineStarted = true;
 			if (!alreadyStarted && this.controlMode !== 'custom') {
@@ -1205,11 +1209,19 @@ export class RaceStore {
 					}
 				: p
 		);
+		this.syncCompetitiveMenuLock();
 	}
 
 	private resetPauseClock() {
 		this.pausedAccumMs = 0;
 		this.pauseStartedAtMs = null;
+	}
+
+	private syncCompetitiveMenuLock() {
+		const locked =
+			!this.practiceMode &&
+			(this.status === 'countdown' || this.status === 'racing' || this.isRaceLockedOut);
+		this.bridge.setCompetitiveRaceLock(locked);
 	}
 
 	private triggerLocalCountdown(seconds: number) {
@@ -1219,6 +1231,7 @@ export class RaceStore {
 		this.raceStartAt = Date.now() + seconds * 1000;
 		this.resetPauseClock();
 		this.status = 'countdown';
+		this.syncCompetitiveMenuLock();
 		this.bridge.freezeForCountdown(seconds, seed);
 	}
 
@@ -1243,6 +1256,7 @@ export class RaceStore {
 				this.rngSeed = msg.rngSeed;
 				this.players = msg.players;
 				this.bridge.setGameDifficulty(this.difficulty);
+				this.syncCompetitiveMenuLock();
 
 				const me = msg.players.find((p) => p.playerId === msg.selfId);
 				if (me) {
@@ -1356,6 +1370,7 @@ export class RaceStore {
 					this.isFullscreen = false;
 					this.lastCanvas?.blur();
 					this.bridge.resetRaceToLobby();
+					this.syncCompetitiveMenuLock();
 					this.ghostMarkers = [];
 					if (this.localTelemetry) {
 						this.localTelemetry = {
@@ -1384,6 +1399,7 @@ export class RaceStore {
 
 			case 'episode_changed': {
 				this.episode = msg.episode;
+				this.status = 'lobby';
 				this.peerWorldPos = {};
 				this.clearPeerNotifications();
 				this.players = this.players.map((p) => ({
@@ -1401,6 +1417,7 @@ export class RaceStore {
 					droppedOut: false,
 					dnfReason: null
 				}));
+				this.syncCompetitiveMenuLock();
 				if (this.engineStarted && this.assetsLoaded[msg.episode]) {
 					this.bridge.launchEpisode(msg.episode);
 				}
@@ -1409,6 +1426,7 @@ export class RaceStore {
 
 			case 'difficulty_changed': {
 				this.difficulty = msg.difficulty;
+				this.status = 'lobby';
 				this.bridge.setGameDifficulty(msg.difficulty);
 				this.peerWorldPos = {};
 				this.clearPeerNotifications();
@@ -1427,12 +1445,14 @@ export class RaceStore {
 					droppedOut: false,
 					dnfReason: null
 				}));
+				this.syncCompetitiveMenuLock();
 				break;
 			}
 
 			case 'race_mode_changed': {
 				this.raceMode = msg.raceMode;
 				this.startLevel = msg.startLevel;
+				this.status = 'lobby';
 				this.peerWorldPos = {};
 				this.clearPeerNotifications();
 				this.players = this.players.map((p) => ({
@@ -1450,6 +1470,7 @@ export class RaceStore {
 					droppedOut: false,
 					dnfReason: null
 				}));
+				this.syncCompetitiveMenuLock();
 				break;
 			}
 
@@ -1494,6 +1515,7 @@ export class RaceStore {
 				});
 
 				this.bridge.setGameDifficulty(this.difficulty);
+				this.syncCompetitiveMenuLock();
 				if (!this.engineStarted && this.hasEpisodeAssets) {
 					this.launchEngine();
 				}
@@ -1523,6 +1545,7 @@ export class RaceStore {
 					droppedOut: false,
 					dnfReason: null
 				}));
+				this.syncCompetitiveMenuLock();
 				this.bridge.resetRaceToLobby();
 				this.bridge.clearAllGhosts();
 				this.ghostMarkers = [];

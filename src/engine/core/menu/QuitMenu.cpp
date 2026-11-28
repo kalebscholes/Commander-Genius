@@ -7,6 +7,7 @@
 #include "engine/core/mode/Scene.h"
 #include "engine/core/CBehaviorEngine.h"
 #include "engine/CGameLauncher.h"
+#include "web_bridge/CGhostPlayer.h"
 
 
 
@@ -15,13 +16,15 @@ QuitMenu::QuitMenu(const bool openedGamePlay,
                    const Style style) :
 GameMenu( GsRect<float>(0.25f, 0.23f, 0.5f, 0.5f), style, false )
 {
+    const bool competitiveLocked = WebBridge::isCompetitiveRaceLocked();
+
     auto endGameBtn =
          mpMenuDialog->add(
                 new GameButton( "End Game",
                                 new EventEndGamePlay(),
                                 style ) );
 
-    if(!openedGamePlay)
+    if(!openedGamePlay || competitiveLocked)
     {
         endGameBtn->enable(false);
     }
@@ -33,12 +36,20 @@ GameMenu( GsRect<float>(0.25f, 0.23f, 0.5f, 0.5f), style, false )
         gEventManager.add( new GMSwitchToGameLauncher() );
     };
 
-    mpMenuDialog->add(
+    auto backToLauncherBtn = mpMenuDialog->add(
            new GameButton( "Back to Game Launcher",
                            backToLauncher,
                            style ) );
+    if(competitiveLocked)
+    {
+        backToLauncherBtn->enable(false);
+    }
 
-    mpMenuDialog->add(new GameButton( "Quit CG", new GMQuit(), style ) );
+    auto quitCgBtn = mpMenuDialog->add(new GameButton( "Quit CG", new GMQuit(), style ) );
+    if(competitiveLocked)
+    {
+        quitCgBtn->enable(false);
+    }
 
     setMenuLabel("MAINMENULABEL");
 

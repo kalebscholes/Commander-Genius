@@ -11,6 +11,7 @@
 #include <base/audio/music/CMusic.h>
 #include <base/CInput.h>
 #include <base/video/CVideoDriver.h>
+#include "web_bridge/CGhostPlayer.h"
 
 
 KeenEngine::~KeenEngine()
@@ -88,6 +89,8 @@ void KeenEngine::pumpEvent(const std::shared_ptr<CEvent> &evPtr)
     if( const std::shared_ptr<StartNewGameEvent> pStart =
         std::dynamic_pointer_cast<StartNewGameEvent>(evPtr) )
     {
+        if(WebBridge::isCompetitiveRaceLocked())
+            return;
         gBehaviorEngine.mDifficulty = pStart->mDifficulty;
         switchToGamePlayMode(pStart->mStartLevel);
         return;

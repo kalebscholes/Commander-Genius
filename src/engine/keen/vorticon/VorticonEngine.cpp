@@ -359,6 +359,8 @@ void VorticonEngine::pumpEvent(const std::shared_ptr<CEvent> &evPtr)
     }
     else if( const auto pNewGame = std::dynamic_pointer_cast<const NewGamePlayersEvent>(evPtr) )
     {
+        if(WebBridge::isCompetitiveRaceLocked())
+            return;
         gBehaviorEngine.setNumPlayers(pNewGame->mSelection);
         gEventManager.add( new OpenMenuEvent(new CDifficultySelection(Style::VORTICON)) );
         return;
