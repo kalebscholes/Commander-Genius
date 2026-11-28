@@ -27,7 +27,9 @@ add_library(${PROJECT_NAME} ${HEADERS} ${SRCS})
 
 option(USE_SDL3 "Build using SDL3 instead of SDL2" OFF)
 
-if(USE_SDL3)
+if(EMSCRIPTEN)
+    message(STATUS "Using Emscripten SDL2 ports")
+elseif(USE_SDL3)
     find_package(SDL3 REQUIRED)
     find_package(SDL3_image REQUIRED)
     find_package(SDL3_mixer REQUIRED)

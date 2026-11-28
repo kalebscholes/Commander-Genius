@@ -33,8 +33,10 @@
 #include "playgame/CPlayGameVorticon.h"
 
 #include <fileio/KeenFiles.h>
+#include "web_bridge/CGhostPlayer.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace vorticon
 {
@@ -65,6 +67,19 @@ mEp(ep)
 
 void VorticonEngine::ponder(const float deltaT)
 {
+    uint32_t raceSeed = 0;
+    if(WebBridge::consumePendingRaceStart(raceSeed))
+    {
+        std::srand(raceSeed);
+        mpInfoScene = nullptr;
+        gMenuController.lock(false);
+        gMenuController.hide(false);
+        gMenuController.clearMenuStack();
+        gBehaviorEngine.setNumPlayers(1);
+        gBehaviorEngine.mDifficulty = NORMAL;
+        gEventManager.add( new GMSwitchToPlayGameMode(mEp, mDataPath, WORLD_MAP_LEVEL_VORTICON) );
+    }
+
     if( mpInfoScene )
     {
         mpInfoScene->ponder();

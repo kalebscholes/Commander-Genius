@@ -1,0 +1,246 @@
+:root {
+	/* Authentic 16-Color EGA / CGA / DOS Palette */
+	--ega-black: #000000;
+	--ega-blue: #0000aa;
+	--ega-green: #00aa00;
+	--ega-cyan: #00aaaa;
+	--ega-red: #aa0000;
+	--ega-magenta: #aa00aa;
+	--ega-brown: #aa5500;
+	--ega-lgrey: #aaaaaa;
+	--ega-dgrey: #555555;
+	--ega-lblue: #5555ff;
+	--ega-lgreen: #55ff55;
+	--ega-lcyan: #55ffff;
+	--ega-lred: #ff5555;
+	--ega-lmagenta: #ff55ff;
+	--ega-yellow: #ffff55;
+	--ega-white: #ffffff;
+
+	--font-dos: 'IBM Plex Mono', 'Courier New', monospace;
+	--font-vga: 'VT323', 'IBM Plex Mono', monospace;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+	border-radius: 0 !important;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	min-height: 100vh;
+	background-color: var(--ega-black);
+	color: var(--ega-lgrey);
+	font-family: var(--font-dos);
+	font-size: 14px;
+	line-height: 1.45;
+	-webkit-font-smoothing: none;
+	font-smooth: never;
+}
+
+/* Subtle EGA dithered backdrop */
+body {
+	background-image:
+		radial-gradient(var(--ega-blue) 1px, transparent 0),
+		radial-gradient(#000055 1px, transparent 0);
+	background-size: 8px 8px;
+	background-position: 0 0, 4px 4px;
+}
+
+a {
+	color: var(--ega-lcyan);
+	text-decoration: none;
+}
+a:hover {
+	color: var(--ega-yellow);
+	text-decoration: underline;
+}
+
+/* DOS TUI Window Panel */
+.dos-window {
+	background-color: var(--ega-blue);
+	border: 4px double var(--ega-lcyan);
+	box-shadow: 6px 6px 0 var(--ega-black);
+	color: var(--ega-lgrey);
+}
+
+.dos-window--alert {
+	border-color: var(--ega-lred);
+}
+
+.dos-window--dark {
+	background-color: var(--ega-black);
+	border-color: var(--ega-lgrey);
+}
+
+.dos-titlebar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	background-color: var(--ega-cyan);
+	color: var(--ega-black);
+	font-weight: 700;
+	padding: 4px 10px;
+	border-bottom: 2px solid var(--ega-black);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.dos-titlebar--red {
+	background-color: var(--ega-red);
+	color: var(--ega-white);
+}
+
+.dos-body {
+	padding: 12px 14px;
+}
+
+/* DOS Buttons */
+.dos-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	font-family: var(--font-dos);
+	font-size: 13px;
+	font-weight: 700;
+	padding: 6px 12px;
+	background-color: var(--ega-lgrey);
+	color: var(--ega-black);
+	border: 2px solid var(--ega-white);
+	border-right-color: var(--ega-dgrey);
+	border-bottom-color: var(--ega-dgrey);
+	box-shadow: 3px 3px 0 var(--ega-black);
+	cursor: pointer;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+}
+
+.dos-btn:hover:not(:disabled) {
+	background-color: var(--ega-yellow);
+	color: var(--ega-black);
+}
+
+.dos-btn:active:not(:disabled) {
+	transform: translate(2px, 2px);
+	box-shadow: 1px 1px 0 var(--ega-black);
+}
+
+.dos-btn:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.dos-btn--primary {
+	background-color: var(--ega-cyan);
+	color: var(--ega-black);
+	border-color: var(--ega-lcyan);
+	border-right-color: var(--ega-black);
+	border-bottom-color: var(--ega-black);
+}
+
+.dos-btn--danger {
+	background-color: var(--ega-red);
+	color: var(--ega-white);
+	border-color: var(--ega-lred);
+	border-right-color: var(--ega-black);
+	border-bottom-color: var(--ega-black);
+}
+
+.dos-btn--active {
+	background-color: var(--ega-yellow);
+	color: var(--ega-black);
+}
+
+/* DOS Inputs */
+.dos-input,
+.dos-select {
+	font-family: var(--font-dos);
+	font-size: 14px;
+	font-weight: 600;
+	background-color: var(--ega-black);
+	color: var(--ega-lcyan);
+	border: 2px solid var(--ega-lgrey);
+	padding: 5px 8px;
+	outline: none;
+}
+
+.dos-input:focus,
+.dos-select:focus {
+	border-color: var(--ega-yellow);
+	color: var(--ega-yellow);
+}
+
+/* Blinking block cursor */
+.dos-cursor {
+	display: inline-block;
+	width: 0.65em;
+	height: 1.05em;
+	background-color: var(--ega-lgreen);
+	vertical-align: text-bottom;
+	animation: ega-blink 1s steps(1, end) infinite;
+}
+
+@keyframes ega-blink {
+	0%,
+	49% {
+		opacity: 1;
+	}
+	50%,
+	100% {
+		opacity: 0;
+	}
+}
+
+/* Pixel-perfect SDL2 Canvas + optional CRT scanlines */
+.dos-crt-frame {
+	position: relative;
+	background-color: var(--ega-black);
+	border: 4px double var(--ega-lgrey);
+	box-shadow: 6px 6px 0 var(--ega-black);
+	overflow: hidden;
+}
+
+.dos-crt-canvas {
+	display: block;
+	width: 100%;
+	aspect-ratio: 4 / 3;
+	background-color: var(--ega-black);
+	image-rendering: pixelated;
+	image-rendering: crisp-edges;
+	outline: none;
+}
+
+.dos-scanlines {
+	pointer-events: none;
+	position: absolute;
+	inset: 0;
+	background: repeating-linear-gradient(
+		to bottom,
+		rgba(0, 0, 0, 0) 0px,
+		rgba(0, 0, 0, 0) 2px,
+		rgba(0, 0, 0, 0.28) 3px,
+		rgba(0, 0, 0, 0.28) 4px
+	);
+}
+
+.ega-text-white {
+	color: var(--ega-white);
+}
+.ega-text-yellow {
+	color: var(--ega-yellow);
+}
+.ega-text-cyan {
+	color: var(--ega-lcyan);
+}
+.ega-text-green {
+	color: var(--ega-lgreen);
+}
+.ega-text-red {
+	color: var(--ega-lred);
+}

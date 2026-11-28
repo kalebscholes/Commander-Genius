@@ -678,6 +678,36 @@ void GsSprite::drawSprite(const int x,
     drawSprite( gVideoDriver.getBlitSurface(), x, y, w, h );
 }
 
+void GsSprite::drawTintedSprite(const int x,
+                                const int y,
+                                const int w,
+                                const int h,
+                                const Uint8 r,
+                                const Uint8 g,
+                                const Uint8 b,
+                                const Uint8 alpha)
+{
+    SDL_Surface *sfc = mSurface.getSDLSurface();
+    if (!sfc)
+        return;
+
+    SDL_BlendMode prevBlend = SDL_BLENDMODE_NONE;
+    Uint8 prevR = 255, prevG = 255, prevB = 255, prevA = 255;
+    SDL_GetSurfaceBlendMode(sfc, &prevBlend);
+    SDL_GetSurfaceColorMod(sfc, &prevR, &prevG, &prevB);
+    SDL_GetSurfaceAlphaMod(sfc, &prevA);
+
+    SDL_SetSurfaceBlendMode(sfc, SDL_BLENDMODE_BLEND);
+    SDL_SetSurfaceColorMod(sfc, r, g, b);
+    SDL_SetSurfaceAlphaMod(sfc, alpha);
+
+    _drawSprite(gVideoDriver.getBlitSurface(), mSurface, x, y, w, h);
+
+    SDL_SetSurfaceColorMod(sfc, prevR, prevG, prevB);
+    SDL_SetSurfaceAlphaMod(sfc, prevA);
+    SDL_SetSurfaceBlendMode(sfc, prevBlend);
+}
+
 void GsSprite::drawSprite(const int x, const int y)
 {
     drawSprite( gVideoDriver.getBlitSurface(), x, y );
@@ -773,6 +803,49 @@ void GsSprite::renderTexture( const int x,
     src_rect.w = src_rect.w*scaleY;
     src_rect.h = src_rect.h*scaleY;
     vidDrv.pushTextureRef(mTexture, src_rect, dst_rect);
+}
+
+void GsSprite::renderTintedTexture( const int x,
+                                    const int y,
+                                    const int w,
+                                    const int h,
+                                    const Uint8 r,
+                                    const Uint8 g,
+                                    const Uint8 b,
+                                    const Uint8 alpha )
+{
+    if(mSurface.empty())
+        return;
+
+    SDL_Rect dst_rect, src_rect;
+    clipRect(dst_rect, src_rect, x, y, w, h);
+
+    auto &vidDrv = gVideoDriver;
+    const auto vidConf = vidDrv.getVidConfig();
+    const int scaleUp = int(vidConf.m_ScaleXFilter);
+    int scaleY = 1;
+
+    if(!mTexture)
+    {
+        GsSurface copySfc;
+        copySfc.createCopy(mSurface);
+
+        GsRect<Uint16> scaledRect(copySfc.getSDLSurface()->clip_rect);
+        scaledRect.dim *= scaleUp;
+        copySfc.scaleTo(scaledRect, vidConf.m_ScaleXFilter);
+
+        mTexture.loadFromSurface(copySfc, vidDrv.Renderer());
+    }
+
+    if(SDL_Texture *tex = mTexture.getPtr())
+    {
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureColorMod(tex, r, g, b);
+        SDL_SetTextureAlphaMod(tex, alpha);
+        SDL_RenderCopy(vidDrv.Renderer(), tex, &src_rect, &dst_rect);
+        SDL_SetTextureColorMod(tex, 255, 255, 255);
+        SDL_SetTextureAlphaMod(tex, 255);
+    }
 }
 
 void GsSprite::_drawSprite( SDL_Surface *dst,

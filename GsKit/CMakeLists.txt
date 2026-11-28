@@ -38,23 +38,16 @@ endif(USE_BOOST)
 INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR})
 
 
-if(CMAKE_SYSTEM_NAME MATCHES "Emscripten")
+if(EMSCRIPTEN)
+    set(USE_OPENGL OFF CACHE BOOL "" FORCE)
+    set(USE_CRASHHANDLER OFF CACHE BOOL "" FORCE)
+    set(USE_VIRTUALPAD OFF CACHE BOOL "" FORCE)
+endif()
 
-  set(CMAKE_CXX_FLAGS_INIT "-s WASM=1 -s USE_SDL=2 -s USE_SDL_IMAGE=2 -s SDL2_IMAGE_FORMATS='[\"png\"]'")
-  set(CMAKE_EXE_LINKER_FLAGS_INIT "-s WASM=1 -s USE_SDL=2 -s USE_SDL_IMAGE=2 -s SDL2_IMAGE_FORMATS='[\"png\"]'")
-
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS_INIT}")
-  set(CMAKE_EXE_LINKER "${CMAKE_EXE_LINKER_FLAGS_INIT} -s EXTRA_EXPORTED_RUNTIME_METHODS='[\"ccall\", \"cwrap\"]'")
-
-  # TODO: Needs rework
-  add_library(GsKit STATIC ${ALL_SRCS_GSKIT_BASE})
-
-else()
-
-    # Hack which on some systems helps linking this lib correctly
-    # (required for mac builds)
-    file(WRITE null.cpp "")
-    add_library(${PROJECT_NAME} LICENSE null.cpp LICENSE)
+# Hack which on some systems helps linking this lib correctly
+# (required for mac builds)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/null.cpp "")
+add_library(${PROJECT_NAME} LICENSE ${CMAKE_CURRENT_BINARY_DIR}/null.cpp LICENSE)
 
 
     if(SDL2)
@@ -158,7 +151,4 @@ IF(USE_OPENGL)
     # OpenGL stuff to link
     target_link_libraries(${PROJECT_NAME} ${OPENGL_LIBRARIES})
 ENDIF(USE_OPENGL)
-
-
-endif()
 

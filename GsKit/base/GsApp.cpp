@@ -440,66 +440,63 @@ void GsApp::runMainCycle()
 #if __EMSCRIPTEN__
 void GsApp::runMainCycleEmscripten()
 {
-
-    float acc = 0.0f;
-    float start = 0.0f;
-    float elapsed = 0.0f;
-    float total_elapsed = 0.0f;
-    float curr = 0.0f;
-    int counter = 0;
-
+    if( mustShutdown() )
+    {
+        emscripten_cancel_main_loop();
+        return;
+    }
 
     const float logicLatency = gTimer.LogicLatency();
+    const float curr = timerTicks();
 
-    const  bool vsyncEnabled = gVideoDriver.isVsync();
+    if(mEmStartTick == 0.0f || gTimer.resetLogicSignal())
+    {
+        mEmStartTick = curr;
+        mEmAccum = 0.0f;
+    }
 
-        curr = timerTicks();
+    float elapsed = curr - mEmStartTick;
+    mEmStartTick = curr;
 
-        if(gTimer.resetLogicSignal())
-            start = curr;
+    // Clamp elapsed to avoid spiral of death when tab is backgrounded
+    if(elapsed > logicLatency * 4.0f)
+        elapsed = logicLatency * 4.0f;
+    if(elapsed < 0.0f)
+        elapsed = 0.0f;
 
+    mEmAccum += elapsed;
+
+    int steps = 0;
+    while( mEmAccum >= logicLatency && steps < 4 )
+    {
+        gInput.pollEvents();
+        gEventManager.processSinks();
+        ponder(logicLatency);
+
+        mEmAccum -= logicLatency;
+        steps++;
+
+        if(mIgnoreLogicCounterOnce)
         {
-            start = timerTicks();
-
-            // Game cycle
-            {
-                // Poll Inputs
-                gInput.pollEvents();
-
-                // Process App Events
-                gEventManager.processSinks();
-
-                // Ponder Game Control
-                ponder(logicLatency);
-            }
-
-            // Now we render the whole GameControl Object to the blit surface
-            render();
-
-            // Apply graphical effects if any.
-            gEffectController.render();
-
-            // Pass all the surfaces to one. Some special surfaces are used and are collected here
-            gVideoDriver.collectSurfaces();
-
-            // Now you really render the screen
-            // When enabled, it also applies Filters
-            gVideoDriver.updateDisplay();
-
-            elapsed = timerTicks() - start;
-            total_elapsed += elapsed;
-
-            if( mustShutdown() )
-                return;
+            mEmStartTick = timerTicks();
+            mEmAccum = 0.0f;
+            break;
         }
+    }
 
-        // This will refresh the fps display, so it stays readable and calculates an average value.
-        counter++;
-        if(counter >= 100)
-        {
-            counter = 0;
-            gTimer.setTimeforLastLoop(total_elapsed/100.0f);
-            total_elapsed = 0.0f;
-        }
+    mIgnoreLogicCounterOnce = false;
+
+    // render() already handles gEffectController.render(), collectSurfaces(), and updateDisplay()
+    render();
+
+    const float frameElapsed = timerTicks() - curr;
+    mEmTotalElapsed += frameElapsed + elapsed;
+    mEmCounter++;
+    if(mEmCounter >= 100)
+    {
+        mEmCounter = 0;
+        gTimer.setTimeforLastLoop(mEmTotalElapsed / 100.0f);
+        mEmTotalElapsed = 0.0f;
+    }
 }
 #endif // __EMSCRIPTEN__

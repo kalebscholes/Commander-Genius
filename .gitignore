@@ -31,3 +31,8 @@ debian/README
 compile_commands.json
 .ccls-cache
 ios/libs
+build-wasm/
+node_modules/
+web/.svelte-kit/
+web/static/wasm/
+party/.partykit/

@@ -1,0 +1,7 @@
+.git
+build*
+web/node_modules
+web/.svelte-kit
+web/static/wasm
+party/node_modules
+party/.partykit

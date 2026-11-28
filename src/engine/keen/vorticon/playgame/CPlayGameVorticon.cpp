@@ -29,6 +29,7 @@
 #include <graphics/CColorMerge.h>
 
 #include <fileio/KeenFiles.h>
+#include "web_bridge/CGhostPlayer.h"
 
 
 ////
@@ -332,6 +333,10 @@ void CPlayGameVorticon::_ponder(const float deltaT)
     vkc->mMenuButton.invisible = false;
 #endif
 
+    const float deltaMs = deltaT * 1000.0f;
+    WebBridge::tickCountdown(deltaMs);
+    WebBridge::stepGhosts(deltaMs);
+
     if( !mpFinale && !gMenuController.active() ) // Game is not paused, no messages have to be shown and no menu is open
     {
         auto &mplayer = gMusicPlayer;
@@ -343,42 +348,54 @@ void CPlayGameVorticon::_ponder(const float deltaT)
 
         if(mMessageBoxes.empty() && !StatusScreenOpen())
         {
-            // Perform AIs
-            if(mpObjectAI)
-                mpObjectAI->process();
-
-            if( !gBehaviorEngine.paused() )
+            const bool frozen = WebBridge::isMovementFrozen();
+            if(frozen)
             {
-              // The following functions must be worldmap dependent
-              if( m_Level == WORLD_MAP_LEVEL_VORTICON )
-              {
-                processOnWorldMap(); // TODO: I think the main loop of that should be here!
-              }
-              else
-              {
-                processInLevel(); // TODO: I think the main loop of that should be here!
-              }
+                gInput.flushAll();
+                for(auto &player : m_Player)
+                {
+                    player.processCamera();
+                }
+            }
+            else
+            {
+                // Perform AIs
+                if(mpObjectAI)
+                    mpObjectAI->process();
 
-              if(m_Player.size() > static_cast<unsigned int>(mCamLead) )
-              {
-                  if(m_Player[static_cast<unsigned int>(mCamLead)].pdie)
+                if( !gBehaviorEngine.paused() )
+                {
+                  // The following functions must be worldmap dependent
+                  if( m_Level == WORLD_MAP_LEVEL_VORTICON )
                   {
-                      const int numPlayers = gBehaviorEngine.numPlayers();
-                      for( int i=0 ; i<numPlayers ; i++ )
-                      {
-                          if(m_Player[i].pdie)
-                              cycleCamLead();
-                      }
+                    processOnWorldMap(); // TODO: I think the main loop of that should be here!
                   }
                   else
                   {
-                      for(auto &player : m_Player)
+                    processInLevel(); // TODO: I think the main loop of that should be here!
+                  }
+
+                  if(m_Player.size() > static_cast<unsigned int>(mCamLead) )
+                  {
+                      if(m_Player[static_cast<unsigned int>(mCamLead)].pdie)
                       {
-                          // Process Players' Cameras
-                          player.processCamera();
+                          const int numPlayers = gBehaviorEngine.numPlayers();
+                          for( int i=0 ; i<numPlayers ; i++ )
+                          {
+                              if(m_Player[i].pdie)
+                                  cycleCamLead();
+                          }
+                      }
+                      else
+                      {
+                          for(auto &player : m_Player)
+                          {
+                              // Process Players' Cameras
+                              player.processCamera();
+                          }
                       }
                   }
-              }
+                }
             }
 
             for(auto &player : m_Player)
@@ -394,6 +411,44 @@ void CPlayGameVorticon::_ponder(const float deltaT)
 
 
         }
+    }
+
+    if(!m_Player.empty())
+    {
+        const CPlayer &p0 = m_Player[0];
+        const int localLevelId = (m_Level == WORLD_MAP_LEVEL_VORTICON) ? 0 : m_Level;
+
+        uint32_t completedMask = 0u;
+        for(int lvl = 1; lvl <= 16 && lvl < MAX_LEVELS_VORTICON; ++lvl)
+        {
+            if(mpLevelCompleted[lvl])
+                completedMask |= (1u << lvl);
+        }
+
+        uint32_t itemsMask = 0u;
+        if(p0.inventory.HasJoystick) itemsMask |= (1u << 0);
+        if(p0.inventory.HasBattery)  itemsMask |= (1u << 1);
+        if(p0.inventory.HasVacuum)   itemsMask |= (1u << 2);
+        if(p0.inventory.HasWiskey)   itemsMask |= (1u << 3);
+        if(mpFinale != nullptr)      itemsMask |= (1u << 4);
+
+        int dir = p0.pShowDir.x;
+        if(localLevelId == 0 && (p0.pShowDir.y == UP || p0.pShowDir.y == DOWN))
+        {
+            dir = (p0.pShowDir.y == UP) ? -2 : 2;
+        }
+
+        WebBridge::publishLocalState(
+            m_Episode,
+            localLevelId,
+            p0.getXPosition(),
+            p0.getYPosition(),
+            p0.mSpriteIdx,
+            dir,
+            completedMask,
+            itemsMask,
+            true
+        );
     }
 
     if(mpFinale) // Finale processing if it is opened
@@ -788,6 +843,9 @@ void CPlayGameVorticon::drawObjects()
     for( auto &obj : mSpriteObjectContainer )
         obj->draw();
 
+    const int localLevelId = (m_Level == WORLD_MAP_LEVEL_VORTICON) ? 0 : m_Level;
+    WebBridge::drawGhosts(mMap, localLevelId);
+
     // We draw the Player as last, because we want to see him in front of the other objects
     std::vector<CPlayer>::iterator it_player = m_Player.begin();
     std::vector<CPlayer>::iterator it_end = m_Player.end();
@@ -853,6 +911,7 @@ void CPlayGameVorticon::drawAllElements()
 ////
 void CPlayGameVorticon::cleanup()
 {
+    WebBridge::clearGameplayState();
     if(!mSpriteObjectContainer.empty())
         mSpriteObjectContainer.clear();
 }

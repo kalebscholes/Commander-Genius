@@ -6,6 +6,7 @@
  */
 
 #include "CGameLauncher.h"
+#include "web_bridge/CGhostPlayer.h"
 #include <base/GsLogging.h>
 #include <base/video/CVideoDriver.h>
 #include <base/CInput.h>
@@ -965,10 +966,12 @@ void GameLauncher::ponderPatchDialog()
                         {
                             gEventManager.add( new StartGalaxyEngine(false, episode, DataDirectory) );
                         }
+#ifdef BUILD_REFKEEN
                         else if(episode == 7)
                         {
                             gEventManager.add( new StartDreamsEngine(false, DataDirectory) );
                         }
+#endif // BUILD_REFKEEN
                     }
                     else // Everything else cannot be
                     {
@@ -1014,6 +1017,21 @@ void GameLauncher::ponder(const float deltaT)
     {
         mGameScanner.run(deltaT);
         return;
+    }
+
+    int pendingEpisode = 0;
+    if(WebBridge::consumePendingEpisodeLaunch(pendingEpisode))
+    {
+        for(size_t idx = 0; idx < mEntries.size(); ++idx)
+        {
+            if(mEntries[idx].episode == pendingEpisode)
+            {
+                mChosenGame = static_cast<int>(idx);
+                mPatchFilename.clear();
+                mDonePatchSelection = true;
+                break;
+            }
+        }
     }
 
     // In case after display/video setting changes, we need to reset the native resolution

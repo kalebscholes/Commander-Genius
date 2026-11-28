@@ -511,6 +511,9 @@ void InitBaseSearchPaths()
 #elif defined(__SWITCH__)
     AddToFileList(&basesearchpaths, "/switch/CommanderGenius");
     AddToFileList(&basesearchpaths, "romfs:/");
+#elif defined(__EMSCRIPTEN__)
+    AddToFileList(&basesearchpaths, "/keen");
+    AddToFileList(&basesearchpaths, ".");
 #else // all other systems (Linux, *BSD, OS/2, ...)
 #ifdef ANDROID
     //AddToFileList(&basesearchpaths, "${HOME}/SaveData");

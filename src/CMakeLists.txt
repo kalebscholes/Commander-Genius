@@ -8,6 +8,9 @@ IF(WIN32)
     SET(BUILD_TARGET WIN32)
     ADD_DEFINITIONS(-DWIN32)
     ADD_DEFINITIONS(-DTARGET_WIN32)
+ELSEIF(EMSCRIPTEN)
+    SET(BUILD_TARGET EMSCRIPTEN)
+    ADD_DEFINITIONS(-DTARGET_EMSCRIPTEN)
 ELSEIF(IOS)
     SET(BUILD_TARGET IOS)
     ADD_DEFINITIONS(-DTARGET_IOS)
@@ -21,7 +24,7 @@ endif()
 
 IF(NOT DEFINED BUILD_TARGET)
     MESSAGE( STATUS "WARNING: You did not specify the build type with the -DBUILD_TARGET= Parameter. ${BUILD_TARGET} has been choosen" )
-    MESSAGE( STATUS "Available builds are: WIN32, LINUX, IOS, GP2X, WIZ, CAANOO, DINGOO, NANONOTE" )
+    MESSAGE( STATUS "Available builds are: WIN32, LINUX, IOS, EMSCRIPTEN, GP2X, WIZ, CAANOO, DINGOO, NANONOTE" )
 ENDIF(NOT DEFINED BUILD_TARGET)
 
 SET(USRDIR /usr)
@@ -42,8 +45,8 @@ else()
 endif()
 
 # Alignment error report is important for android builds
-# Disable for iOS to avoid build issues
-if(NOT IOS)
+# Disable for iOS and Emscripten to avoid build issues
+if(NOT IOS AND NOT EMSCRIPTEN)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=cast-align")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Werror=cast-align")
 endif()
@@ -89,6 +92,7 @@ link_directories (${CMAKE_BINARY_DIR}/GsKit)
 
 MESSAGE( STATUS "Internal Downloader: ${DOWNLOADER}" )
 
+add_subdirectory(web_bridge)
 add_subdirectory(engine)
 
 if(GP2X)
@@ -149,11 +153,38 @@ endif()
 # Since some RefKeen is used, we also need C99 Standard
 set_property(TARGET CGeniusExe PROPERTY C_STANDARD 99)
 
-# Link CG Engines
-target_link_libraries (CGeniusExe PUBLIC engine)
+# Link CG Engines and web_bridge
+target_link_libraries (CGeniusExe PUBLIC engine web_bridge)
 
 # Link GsKit
 target_link_libraries (CGeniusExe PUBLIC GsKit)
+
+if(EMSCRIPTEN)
+    file(MAKE_DIRECTORY "${CMAKE_SOURCE_DIR}/web/static/wasm")
+    set_target_properties(CGeniusExe PROPERTIES
+        OUTPUT_NAME "cgenius"
+        SUFFIX ".js"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/web/static/wasm"
+    )
+    target_link_options(CGeniusExe PRIVATE
+        "-sWASM=1"
+        "-sMODULARIZE=1"
+        "-sEXPORT_ES6=1"
+        "-sINVOKE_RUN=0"
+        "-sENVIRONMENT=web"
+        "-sALLOW_MEMORY_GROWTH=1"
+        "-sINITIAL_MEMORY=67108864"
+        "-sUSE_SDL=2"
+        "-sUSE_SDL_IMAGE=2"
+        "-sSDL2_IMAGE_FORMATS=[\"png\",\"bmp\"]"
+        "-sUSE_SDL_MIXER=2"
+        "-sUSE_SDL_TTF=2"
+        "-sUSE_ZLIB=1"
+        "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"ccall\",\"cwrap\",\"HEAP32\",\"HEAPU32\"]"
+        "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\"]"
+        "-lidbfs.js"
+    )
+endif()
 
 # iOS-specific linking
 if(IOS)

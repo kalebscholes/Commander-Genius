@@ -1,0 +1,87 @@
+<script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { RaceStore } from '#lib/net/raceStore.svelte';
+	import type { VorticonEpisode } from '#lib/net/protocol';
+	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
+	import RaceLobby from '#lib/components/RaceLobby.svelte';
+	import GameCanvas from '#lib/components/GameCanvas.svelte';
+	import SplitsHud from '#lib/components/SplitsHud.svelte';
+
+	const store = new RaceStore();
+
+	const roomId = $derived((page.params.roomId ?? 'KEEN01').toUpperCase());
+
+	onMount(() => {
+		const epParam = Number(page.url.searchParams.get('ep'));
+		const initialEp: VorticonEpisode | undefined =
+			epParam === 1 || epParam === 2 || epParam === 3 ? epParam : undefined;
+		store.connect(roomId, initialEp);
+	});
+
+	onDestroy(() => {
+		store.disconnect();
+	});
+</script>
+
+<div class="race-shell">
+	<header class="dos-window topbar">
+		<div class="dos-titlebar">
+			<span>C:\KEEN\RACE&gt; ROOM: {roomId} <span class="dos-cursor"></span></span>
+			<a href="/" class="exit-link">[ ESC: EXIT TO DOS ]</a>
+		</div>
+	</header>
+
+	<div class="race-grid">
+		<div class="main-col">
+			<AssetDropzone {store} />
+			<GameCanvas {store} />
+		</div>
+
+		<div class="side-col">
+			<SplitsHud {store} />
+			<RaceLobby {store} />
+		</div>
+	</div>
+</div>
+
+<style>
+	.race-shell {
+		max-width: 1380px;
+		margin: 0 auto;
+		padding: 14px;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+	}
+
+	.exit-link {
+		color: var(--ega-black);
+		font-weight: 700;
+	}
+
+	.exit-link:hover {
+		color: var(--ega-yellow);
+		text-decoration: none;
+	}
+
+	.race-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+		gap: 14px;
+		align-items: start;
+	}
+
+	.main-col,
+	.side-col {
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+	}
+
+	@media (max-width: 980px) {
+		.race-grid {
+			grid-template-columns: 1fr;
+		}
+	}
+</style>

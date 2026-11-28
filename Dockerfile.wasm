@@ -1,0 +1,27 @@
+# Multi-stage Dockerfile for building Commander Genius WebAssembly (cgenius.js + cgenius.wasm)
+# Usage:
+#   docker build -f Dockerfile.wasm --target wasm-artifacts --output type=local,dest=web/static/wasm .
+
+FROM emscripten/emsdk:latest AS builder
+
+WORKDIR /src
+
+# Copy build configuration and source trees
+COPY CMakeLists.txt package.cmake get_version.sh version.h changelog.txt README.md LICENSE COPYRIGHT ./
+COPY debian ./debian
+COPY vfsroot ./vfsroot
+COPY scripts ./scripts
+COPY GsKit ./GsKit
+COPY src ./src
+
+# Pre-build Emscripten SDL2 ports & configure/compile CGeniusExe
+RUN --mount=type=secret,id=extra_ca,target=/run/secrets/extra_ca \
+    if [ -s /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi && \
+    mkdir -p /src/web/static/wasm && \
+    emcmake cmake -S /src -B /build-wasm -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build /build-wasm --target CGeniusExe -j"$(nproc)"
+
+# Export stage containing only the compiled WASM artifacts
+FROM scratch AS wasm-artifacts
+COPY --from=builder /src/web/static/wasm/cgenius.js /cgenius.js
+COPY --from=builder /src/web/static/wasm/cgenius.wasm /cgenius.wasm

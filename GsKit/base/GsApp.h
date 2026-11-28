@@ -87,6 +87,13 @@ private:
     std::string mAppName;
 
     bool mIgnoreLogicCounterOnce = false;
+
+#if __EMSCRIPTEN__
+    float mEmStartTick = 0.0f;
+    float mEmAccum = 0.0f;
+    float mEmTotalElapsed = 0.0f;
+    int   mEmCounter = 0;
+#endif
 };
 
 #include <base/GsEventContainer.h>

@@ -91,6 +91,9 @@ public:
 
     void drawSprite(const int x, const int y, const int w, const int h, const Uint8 alpha=255 );
 
+    void drawTintedSprite(const int x, const int y, const int w, const int h,
+                          const Uint8 r, const Uint8 g, const Uint8 b, const Uint8 alpha);
+
     void drawSprite(const int x, const int y);
 
     void drawSprite(SDL_Surface *dst, const int x, const int y , const int w, const int h);
@@ -101,6 +104,10 @@ public:
 
     void renderTexture(const int x, const int y,
                         const int w, const int h );
+
+    void renderTintedTexture(const int x, const int y,
+                             const int w, const int h,
+                             const Uint8 r, const Uint8 g, const Uint8 b, const Uint8 alpha);
 
     void _drawSprite(SDL_Surface *dst, GsSurface &src, const int x, const int y , const int w, const int h);
 

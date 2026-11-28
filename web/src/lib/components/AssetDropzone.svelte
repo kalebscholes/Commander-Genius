@@ -1,0 +1,219 @@
+<script lang="ts">
+	import type { RaceStore } from '../net/raceStore.svelte';
+	import { EPISODE_META } from '../theme/ega';
+	import type { VorticonEpisode } from '../net/protocol';
+
+	interface Props {
+		store: RaceStore;
+	}
+
+	let { store }: Props = $props();
+
+	let dragging = $state(false);
+	let statusMsg = $state<string | null>(null);
+	let errorMsg = $state<string | null>(null);
+	let persistToIdbfs = $state(true);
+	let fileInput: HTMLInputElement | undefined = $state();
+
+	async function processFiles(fileList: FileList | File[]) {
+		const files = Array.from(fileList);
+		if (files.length === 0) return;
+
+		errorMsg = null;
+		statusMsg = `COPYING ${files.length} FILE(S) TO C:\\KEEN...`;
+		try {
+			const res = await store.ingestAssetFiles(files, persistToIdbfs);
+			if (res.written === 0) {
+				errorMsg = 'NO KEEN1-3 ASSETS FOUND (*.CK1-CK3, KEEN1-3.EXE, OR .ZIP).';
+				statusMsg = null;
+			} else {
+				statusMsg = `MOUNTED ${res.written} FILE(S) INTO VFS.`;
+			}
+		} catch (err) {
+			errorMsg = err instanceof Error ? err.message : 'FAILED TO INGEST FILES';
+			statusMsg = null;
+		}
+	}
+
+	function handleDrop(e: DragEvent) {
+		e.preventDefault();
+		dragging = false;
+		if (e.dataTransfer?.files) {
+			void processFiles(e.dataTransfer.files);
+		}
+	}
+
+	function handleFileChange(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		if (input.files) {
+			void processFiles(input.files);
+			input.value = '';
+		}
+	}
+
+	async function handleClear() {
+		await store.clearAssets();
+		statusMsg = 'IDBFS CACHE CLEARED.';
+		errorMsg = null;
+	}
+</script>
+
+<section class="dos-window">
+	<div class="dos-titlebar">
+		<span>A:\DISK_LDR.EXE — USER ASSET LOADER</span>
+		<span>VFS: /KEEN/GAMES</span>
+	</div>
+	<div class="dos-body space-y">
+		<div
+			class="dropzone"
+			class:dropzone--active={dragging}
+			role="button"
+			tabindex="0"
+			ondragover={(e) => {
+				e.preventDefault();
+				dragging = true;
+			}}
+			ondragleave={() => (dragging = false)}
+			ondrop={handleDrop}
+			onclick={() => fileInput?.click()}
+			onkeydown={(e) => {
+				if (e.key === 'Enter' || e.key === ' ') fileInput?.click();
+			}}
+		>
+			<div class="ega-text-yellow">
+				INSERT DISK / DROP *.CK1-CK3 + KEEN*.EXE (OR .ZIP) INTO C:\KEEN
+			</div>
+			<div class="dropzone-sub">
+				NO COPYRIGHTED ASSETS ARE BUNDLED. CLICK OR DRAG YOUR OWN VORTICONS FILES HERE.
+			</div>
+			<input
+				bind:this={fileInput}
+				type="file"
+				multiple
+				accept=".ck1,.ck2,.ck3,.exe,.zip,.pat,.CK1,.CK2,.CK3,.EXE,.ZIP"
+				onchange={handleFileChange}
+				style="display: none"
+			/>
+		</div>
+
+		<div class="episode-status-row">
+			{#each [1, 2, 3] as ep (ep)}
+				{@const epNum = ep as VorticonEpisode}
+				{@const ready = store.assetsLoaded[epNum]}
+				{@const selected = store.episode === epNum}
+				<div class="ep-badge" class:ep-badge--ready={ready} class:ep-badge--selected={selected}>
+					<span>{EPISODE_META[epNum].code}</span>
+					<span>{ready ? '[READY]' : '[EMPTY]'}</span>
+				</div>
+			{/each}
+		</div>
+
+		<div class="controls-row">
+			<label class="idbfs-toggle">
+				<input type="checkbox" bind:checked={persistToIdbfs} />
+				<span>CACHE IN BROWSER IDBFS</span>
+			</label>
+
+			<div class="btn-group">
+				<button type="button" class="dos-btn" onclick={handleClear}> [ CLEAR CACHE ] </button>
+				<button
+					type="button"
+					class="dos-btn dos-btn--primary"
+					disabled={!store.wasmReady || !store.hasEpisodeAssets || store.engineStarted}
+					onclick={() => store.launchEngine()}
+				>
+					{#if store.engineStarted}
+						[ ENGINE RUNNING ]
+					{:else if !store.wasmReady}
+						[ LOADING WASM... ]
+					{:else if !store.hasEpisodeAssets}
+						[ NEED EP{store.episode} FILES ]
+					{:else}
+						[ BOOT KEEN{store.episode}.EXE ]
+					{/if}
+				</button>
+			</div>
+		</div>
+
+		{#if statusMsg}
+			<div class="ega-text-green">&gt; {statusMsg}</div>
+		{/if}
+		{#if errorMsg}
+			<div class="ega-text-red">&gt; ERROR: {errorMsg}</div>
+		{/if}
+	</div>
+</section>
+
+<style>
+	.space-y {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.dropzone {
+		border: 2px dashed var(--ega-lcyan);
+		background-color: var(--ega-black);
+		padding: 16px 12px;
+		text-align: center;
+		cursor: pointer;
+	}
+
+	.dropzone--active,
+	.dropzone:hover {
+		border-color: var(--ega-yellow);
+		background-color: #000044;
+	}
+
+	.dropzone-sub {
+		margin-top: 6px;
+		font-size: 12px;
+		color: var(--ega-lgrey);
+	}
+
+	.episode-status-row {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 8px;
+	}
+
+	.ep-badge {
+		display: flex;
+		justify-content: space-between;
+		padding: 4px 8px;
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-dgrey);
+		font-size: 12px;
+	}
+
+	.ep-badge--ready {
+		border-color: var(--ega-lgreen);
+		color: var(--ega-lgreen);
+	}
+
+	.ep-badge--selected {
+		box-shadow: inset 0 0 0 1px var(--ega-yellow);
+	}
+
+	.controls-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+	}
+
+	.idbfs-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+		cursor: pointer;
+	}
+
+	.btn-group {
+		display: flex;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+</style>

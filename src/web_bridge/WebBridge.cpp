@@ -1,0 +1,345 @@
+#include "WebBridge.h"
+#include "CGhostPlayer.h"
+
+#include "engine/core/CMap.h"
+#include "graphics/GsGraphics.h"
+#include "graphics/GsSprite.h"
+#include <base/video/CVideoDriver.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <unordered_map>
+
+namespace
+{
+    KeenTelemetry g_telemetry = {
+        0,   // episode
+        -1,  // level_id
+        0,   // x_pos
+        0,   // y_pos
+        0,   // sprite_frame
+        1,   // direction
+        0u,  // completed_levels_mask
+        0u,  // items_mask
+        0,   // countdown_ms_remaining
+        0u   // in_gameplay
+    };
+
+    struct GhostAppearance
+    {
+        uint8_t r = 85;
+        uint8_t g = 255;
+        uint8_t b = 255;
+        uint8_t alpha = 160;
+    };
+
+    std::unordered_map<int, CGhostPlayer> g_ghosts;
+    std::unordered_map<int, GhostAppearance> g_appearances;
+
+    bool g_pending_race_start = false;
+    uint32_t g_pending_rng_seed = 0;
+
+    bool g_pending_episode_launch = false;
+    int g_pending_episode = 0;
+
+    // 128 pixels in CSF coordinates (1 << STC = 16 -> 128 * 16 = 2048)
+    constexpr float TELEPORT_SNAP_THRESHOLD_CSF = 2048.0f;
+} // namespace
+
+void CGhostPlayer::updateTarget(int new_level_id,
+                                int new_x,
+                                int new_y,
+                                int new_sprite_frame,
+                                int new_direction)
+{
+    const float fx = static_cast<float>(new_x);
+    const float fy = static_cast<float>(new_y);
+
+    const bool level_changed = (level_id != new_level_id);
+    const float dx = std::fabs(fx - render_x);
+    const float dy = std::fabs(fy - render_y);
+    const bool large_jump = (dx > TELEPORT_SNAP_THRESHOLD_CSF || dy > TELEPORT_SNAP_THRESHOLD_CSF);
+
+    level_id = new_level_id;
+    sprite_frame = new_sprite_frame;
+    direction = new_direction;
+    active = true;
+
+    if (!has_position || level_changed || large_jump)
+    {
+        prev_x = target_x = render_x = fx;
+        prev_y = target_y = render_y = fy;
+        interp_elapsed_ms = interp_duration_ms;
+        has_position = true;
+    }
+    else
+    {
+        prev_x = render_x;
+        prev_y = render_y;
+        target_x = fx;
+        target_y = fy;
+        interp_elapsed_ms = 0.0f;
+    }
+}
+
+void CGhostPlayer::stepInterpolation(float delta_ms)
+{
+    if (!active || !has_position)
+        return;
+
+    if (interp_duration_ms <= 0.0f)
+    {
+        render_x = target_x;
+        render_y = target_y;
+        return;
+    }
+
+    interp_elapsed_ms = std::min(interp_elapsed_ms + delta_ms, interp_duration_ms);
+    const float t = std::clamp(interp_elapsed_ms / interp_duration_ms, 0.0f, 1.0f);
+    render_x = prev_x + (target_x - prev_x) * t;
+    render_y = prev_y + (target_y - prev_y) * t;
+}
+
+extern "C" {
+
+CG_WEB_EXPORT const KeenTelemetry* get_keen_telemetry_ptr()
+{
+    return &g_telemetry;
+}
+
+CG_WEB_EXPORT int32_t get_keen_level_id()
+{
+    return g_telemetry.level_id;
+}
+
+CG_WEB_EXPORT int32_t get_keen_x_pos()
+{
+    return g_telemetry.x_pos;
+}
+
+CG_WEB_EXPORT int32_t get_keen_y_pos()
+{
+    return g_telemetry.y_pos;
+}
+
+CG_WEB_EXPORT int32_t get_keen_sprite_frame()
+{
+    return g_telemetry.sprite_frame;
+}
+
+CG_WEB_EXPORT int32_t get_keen_direction()
+{
+    return g_telemetry.direction;
+}
+
+CG_WEB_EXPORT uint32_t get_keen_completed_levels_mask()
+{
+    return g_telemetry.completed_levels_mask;
+}
+
+CG_WEB_EXPORT uint32_t get_keen_items_mask()
+{
+    return g_telemetry.items_mask;
+}
+
+CG_WEB_EXPORT void update_remote_ghost(int player_id, int level_id,
+                                       int x, int y,
+                                       int sprite_frame, int direction)
+{
+    auto &ghost = g_ghosts[player_id];
+    ghost.player_id = player_id;
+
+    auto it = g_appearances.find(player_id);
+    if (it != g_appearances.end())
+    {
+        ghost.r = it->second.r;
+        ghost.g = it->second.g;
+        ghost.b = it->second.b;
+        ghost.alpha = it->second.alpha;
+    }
+
+    ghost.updateTarget(level_id, x, y, sprite_frame, direction);
+}
+
+CG_WEB_EXPORT void set_ghost_appearance(int player_id,
+                                        uint8_t r, uint8_t g, uint8_t b, uint8_t alpha)
+{
+    g_appearances[player_id] = GhostAppearance{r, g, b, alpha};
+
+    auto it = g_ghosts.find(player_id);
+    if (it != g_ghosts.end())
+    {
+        it->second.r = r;
+        it->second.g = g;
+        it->second.b = b;
+        it->second.alpha = alpha;
+    }
+}
+
+CG_WEB_EXPORT void remove_remote_ghost(int player_id)
+{
+    g_ghosts.erase(player_id);
+    g_appearances.erase(player_id);
+}
+
+CG_WEB_EXPORT void clear_all_remote_ghosts()
+{
+    g_ghosts.clear();
+}
+
+CG_WEB_EXPORT void start_race_countdown(int seconds, uint32_t rng_seed)
+{
+    std::srand(rng_seed);
+    g_telemetry.countdown_ms_remaining = std::max(0, seconds) * 1000;
+    g_pending_rng_seed = rng_seed;
+    g_pending_race_start = true;
+}
+
+CG_WEB_EXPORT void launch_vorticon_episode(int episode)
+{
+    if (episode >= 1 && episode <= 3)
+    {
+        g_pending_episode = episode;
+        g_pending_episode_launch = true;
+    }
+}
+
+} // extern "C"
+
+namespace WebBridge
+{
+
+void publishLocalState(int episode,
+                       int level_id,
+                       int x_pos,
+                       int y_pos,
+                       int sprite_frame,
+                       int direction,
+                       uint32_t completed_levels_mask,
+                       uint32_t items_mask,
+                       bool in_gameplay)
+{
+    g_telemetry.episode = episode;
+    g_telemetry.level_id = level_id;
+    g_telemetry.x_pos = x_pos;
+    g_telemetry.y_pos = y_pos;
+    g_telemetry.sprite_frame = sprite_frame;
+    g_telemetry.direction = direction;
+    g_telemetry.completed_levels_mask = completed_levels_mask;
+    g_telemetry.items_mask = items_mask;
+    g_telemetry.in_gameplay = in_gameplay ? 1u : 0u;
+}
+
+void clearGameplayState()
+{
+    g_telemetry.level_id = -1;
+    g_telemetry.in_gameplay = 0u;
+}
+
+void tickCountdown(float delta_ms)
+{
+    if (g_telemetry.countdown_ms_remaining > 0)
+    {
+        int32_t dec = static_cast<int32_t>(std::lround(delta_ms));
+        if (dec <= 0) dec = 1;
+        g_telemetry.countdown_ms_remaining = std::max(0, g_telemetry.countdown_ms_remaining - dec);
+    }
+}
+
+bool isMovementFrozen()
+{
+    return g_telemetry.countdown_ms_remaining > 0;
+}
+
+void stepGhosts(float delta_ms)
+{
+    for (auto &kv : g_ghosts)
+    {
+        kv.second.stepInterpolation(delta_ms);
+    }
+}
+
+void drawGhosts(const std::shared_ptr<CMap> &map, int local_level_id)
+{
+    if (!map || map->getNumScrollingPlanes() <= 0)
+        return;
+
+    const int numSprites = gGraphics.getNumSprites(0);
+    if (numSprites <= 0)
+        return;
+
+    const auto scroll = map->getMainScrollCoords();
+    const auto visGA = gVideoDriver.mpVideoEngine->mRelativeVisGameArea;
+    const SDL_Rect gameres = gVideoDriver.getGameResolution().SDLRect();
+
+    for (const auto &kv : g_ghosts)
+    {
+        const CGhostPlayer &ghost = kv.second;
+        if (!ghost.active || !ghost.has_position)
+            continue;
+
+        if (ghost.level_id != local_level_id)
+            continue;
+
+        if (ghost.sprite_frame < 0 || ghost.sprite_frame >= numSprites)
+            continue;
+
+        GsSprite &sprite = gGraphics.getSprite(0, ghost.sprite_frame);
+        if (sprite.empty())
+            continue;
+
+        const int csfX = static_cast<int>(std::lround(ghost.render_x));
+        const int csfY = static_cast<int>(std::lround(ghost.render_y));
+
+        const int scrX = (csfX >> STC) - scroll.x;
+        const int scrY = (csfY >> STC) - scroll.y;
+
+        if (scrX >= gameres.w || scrY >= gameres.h)
+            continue;
+
+        const int showX = scrX + sprite.getXOffset();
+        const int showY = scrY + sprite.getYOffset();
+
+        int w = sprite.getWidth();
+        int h = sprite.getHeight();
+
+        if (showX + w < visGA.pos.x || showX > visGA.pos.x + visGA.dim.x + 16)
+            continue;
+        if (showY + h < visGA.pos.y || showY > visGA.pos.y + visGA.dim.y + 16)
+            continue;
+
+        if (showX + w > visGA.pos.x + visGA.dim.x + 16)
+            w = w - ((showX + w) - (visGA.pos.x + visGA.dim.x + 16));
+        if (showY + h > visGA.pos.y + visGA.dim.y + 16)
+            h = h - ((showY + h) - (visGA.pos.y + visGA.dim.y + 16));
+
+        if (w > 0 && h > 0)
+        {
+            sprite.drawTintedSprite(showX, showY, w, h,
+                                    ghost.r, ghost.g, ghost.b, ghost.alpha);
+        }
+    }
+}
+
+bool consumePendingRaceStart(uint32_t &out_seed)
+{
+    if (!g_pending_race_start)
+        return false;
+
+    g_pending_race_start = false;
+    out_seed = g_pending_rng_seed;
+    return true;
+}
+
+bool consumePendingEpisodeLaunch(int &out_episode)
+{
+    if (!g_pending_episode_launch)
+        return false;
+
+    g_pending_episode_launch = false;
+    out_episode = g_pending_episode;
+    return true;
+}
+
+} // namespace WebBridge

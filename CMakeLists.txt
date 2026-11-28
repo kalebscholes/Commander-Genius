@@ -1,8 +1,23 @@
 # CMake file for development of Commander Genius
 
-cmake_minimum_required(VERSION 3.29)
+cmake_minimum_required(VERSION 3.28)
 
 Project(CommanderGenius)
+
+if(EMSCRIPTEN)
+    set(DOWNLOADER OFF CACHE BOOL "Disable curl downloader for WASM" FORCE)
+    set(BUILD_REFKEEN OFF CACHE BOOL "Disable RefKeen for WASM" FORCE)
+    set(BUILD_COSMOS OFF CACHE BOOL "Disable Cosmos for WASM" FORCE)
+    set(USE_VIRTUALPAD OFF CACHE BOOL "Disable virtual pad for WASM" FORCE)
+    set(USE_CRASHHANDLER OFF CACHE BOOL "Disable crash handler for WASM" FORCE)
+    set(USE_OPENGL OFF CACHE BOOL "Disable OpenGL for WASM" FORCE)
+    set(USE_SDL2 ON CACHE BOOL "Use SDL2" FORCE)
+    set(SDL2 ON CACHE BOOL "Use SDL2" FORCE)
+
+    set(EM_PORT_FLAGS "-sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sSDL2_IMAGE_FORMATS=[\"png\",\"bmp\"] -sUSE_SDL_MIXER=2 -sUSE_SDL_TTF=2 -sUSE_ZLIB=1")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${EM_PORT_FLAGS}")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${EM_PORT_FLAGS}")
+endif()
 
 IF(WIN32)
 SET(DATADIR CGenius)
@@ -218,10 +233,18 @@ if(GIT_FOUND)
     message(STATUS "Found Git (${GIT_FOUND}), executable will get SHA and branch used")
     execute_process(COMMAND ${GIT_FOUND} -C ${CMAKE_SOURCE_DIR} rev-parse --short HEAD
                     OUTPUT_VARIABLE GIT_SHA
-                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET)
     execute_process(COMMAND ${GIT_FOUND} -C ${CMAKE_SOURCE_DIR} rev-parse --abbrev-ref HEAD
                     OUTPUT_VARIABLE GIT_BRANCH
-                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET)
+    if(NOT GIT_SHA)
+        set(GIT_SHA "none")
+    endif()
+    if(NOT GIT_BRANCH)
+        set(GIT_BRANCH "none")
+    endif()
     ADD_DEFINITIONS(-DGIT_SHA=${GIT_SHA})
     ADD_DEFINITIONS(-DGIT_BRANCH=${GIT_BRANCH})
     message(STATUS "GIT_SHA = ${GIT_SHA}")
@@ -243,7 +266,9 @@ else (USE_CDXGEN)
 endif(USE_CDXGEN)
 
 # Pass correct definition for SYSTEM_DATA_DIR so packager or distributors can decide where the app should land in
-if(UNIX AND NOT IOS)
+if(EMSCRIPTEN)
+    set(SYSTEM_DATA_DIR "/keen" CACHE PATH "System data where CG will access to" FORCE)
+elseif(UNIX AND NOT IOS)
     if(NOT IS_ABSOLUTE ${GAMES_SHAREDIR})
         set(FULL_GAMES_SHAREDIR "${CMAKE_INSTALL_PREFIX}/${GAMES_SHAREDIR}" CACHE PATH "Full where the games will be stored")
     else()

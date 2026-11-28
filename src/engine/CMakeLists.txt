@@ -60,32 +60,47 @@ if(DOWNLOADER)
 endif()
 
 # xxd tool for creating header from gamelauncher.menu
-if(IOS)
+if(EMSCRIPTEN)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_custom_target(
+        createGameLauncherMenu
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/gen_menu_header.py gamelauncher.menu ${CMAKE_CURRENT_BINARY_DIR}/gamelauncher.menu.h
+    )
+elseif(IOS)
     # For iOS, use system xxd (comes with macOS/Xcode)
     find_program(XXD_EXECUTABLE xxd)
     if(NOT XXD_EXECUTABLE)
         message(FATAL_ERROR "xxd not found. Please install it (usually comes with vim/Xcode)")
     endif()
     set(XXD_COMMAND ${XXD_EXECUTABLE})
+    add_custom_target(
+        createGameLauncherMenu
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMAND xxd -i gamelauncher.menu ${CMAKE_CURRENT_BINARY_DIR}/gamelauncher.menu.h
+    )
 elseif(NOT OSXCROSS)
     # Build xxd from source for other platforms
     add_executable(xxd xxd.c)
     set(XXD_COMMAND $<TARGET_FILE:xxd>)
+    add_custom_target(
+        createGameLauncherMenu
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMAND xxd -i gamelauncher.menu ${CMAKE_CURRENT_BINARY_DIR}/gamelauncher.menu.h
+    )
 else()
     # OSXCROSS case
     find_program(XXD_EXECUTABLE xxd)
     set(XXD_COMMAND ${XXD_EXECUTABLE})
+    add_custom_target(
+        createGameLauncherMenu
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMAND xxd -i gamelauncher.menu ${CMAKE_CURRENT_BINARY_DIR}/gamelauncher.menu.h
+    )
 endif()
 
-add_custom_target(
-    createGameLauncherMenu
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-	COMMAND xxd -i gamelauncher.menu ${CMAKE_CURRENT_BINARY_DIR}/gamelauncher.menu.h
-)
-# COMMAND ${XXD_COMMAND} -i gamelauncher.menu ${CMAKE_CURRENT_BINARY_DIR}/gamelauncher.menu.h
-
 # Add dependency on xxd if we built it
-if(NOT IOS AND NOT OSXCROSS)
+if(NOT IOS AND NOT OSXCROSS AND NOT EMSCRIPTEN)
 	set_property(TARGET createGameLauncherMenu APPEND PROPERTY SOURCES gameselector.h gameselector.cpp)
     add_dependencies(createGameLauncherMenu xxd)
 endif()
@@ -110,7 +125,8 @@ endif(BUILD_COSMOS)
 target_link_libraries(engine
                       cg_dialog
                       unzip
-                      depklite)
+                      depklite
+                      web_bridge)
 
 if(DOWNLOADER)
     TARGET_LINK_LIBRARIES(engine ${CURL_LIBRARIES})

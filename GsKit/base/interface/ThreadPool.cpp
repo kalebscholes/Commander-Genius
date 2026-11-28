@@ -58,9 +58,14 @@ ThreadPool::~ThreadPool() {
 
 void ThreadPool::prepareNewThreads(const unsigned int size)
 {
+#ifdef __EMSCRIPTEN__
+    (void)size;
+    return;
+#else
     notes << "ThreadPool: creating " << size << " threads ..." << endl;
     while(availableThreads.size() < size)
         prepareNewThread();
+#endif
 }
 
 void ThreadPool::prepareNewThread() {
@@ -163,6 +168,16 @@ int ThreadPool::threadWrapper(void* param)
 std::shared_ptr<ThreadPoolItem>
 ThreadPool::start(Action* act, const std::string& name, const bool headless)
 {
+#ifdef __EMSCRIPTEN__
+    auto item = std::make_shared<ThreadPoolItem>();
+    item->name = name;
+    item->headless = headless;
+    item->working = true;
+    item->ret = act ? act->handle() : 0;
+    item->finished = true;
+    delete act;
+    return item;
+#else
 	SDL_mutexP(startMutex); // If start() method will be called from different threads without mutex, hard-to-find crashes will occur
 	SDL_mutexP(mutex);
 	if(availableThreads.size() == 0) {
@@ -183,6 +198,7 @@ ThreadPool::start(Action* act, const std::string& name, const bool headless)
 
 	SDL_mutexV(startMutex);
 	return data;
+#endif
 }
 
 std::shared_ptr<ThreadPoolItem>
@@ -203,6 +219,11 @@ ThreadPool::start(ThreadFunc fct, void* param, const std::string& name)
 
 bool ThreadPool::wait(ThreadPoolItem* thread, int* status) {
 	if(!thread) return false;
+#ifdef __EMSCRIPTEN__
+    if(status) *status = thread->ret;
+    thread->working = false;
+    return true;
+#else
 	SDL_mutexP(mutex);
 	if(!thread->working) {
 		warnings << "given thread " << thread->name << " is not working anymore" << endl;
@@ -216,11 +237,20 @@ bool ThreadPool::wait(ThreadPoolItem* thread, int* status) {
 
 	SDL_CondSignal(thread->readyForNewWork);
 	return true;
+#endif
 }
 
 
 bool ThreadPool::finalizeIfReady(std::shared_ptr<ThreadPoolItem> &thread, int* status) {
 	if(!thread) return false;
+#ifdef __EMSCRIPTEN__
+    if(thread->finished) {
+        if(status) *status = thread->ret;
+        thread->working = false;
+        return true;
+    }
+    return false;
+#else
 	SDL_mutexP(mutex);
 
 	if(!thread->working) {
@@ -240,6 +270,7 @@ bool ThreadPool::finalizeIfReady(std::shared_ptr<ThreadPoolItem> &thread, int* s
 
 	SDL_mutexV(mutex);
 	return false;
+#endif
 }
 
 

@@ -1,0 +1,314 @@
+<script lang="ts">
+	import type { RaceStore } from '../net/raceStore.svelte';
+	import { EGA_SWATCHES, EPISODE_META, hexToRgb, rgbToHex } from '../theme/ega';
+	import type { RGBColor, VorticonEpisode } from '../net/protocol';
+
+	interface Props {
+		store: RaceStore;
+	}
+
+	let { store }: Props = $props();
+
+	let nameInput = $state('KEEN_RACER');
+	let colorHex = $state('#55FFFF');
+	let alphaVal = $state(165);
+	let copied = $state(false);
+
+	$effect(() => {
+		nameInput = store.localName;
+		colorHex = rgbToHex(store.localColor);
+		alphaVal = store.localAlpha;
+	});
+
+	function applyProfile(nextColor?: RGBColor) {
+		const rgb = nextColor ?? hexToRgb(colorHex);
+		colorHex = rgbToHex(rgb);
+		store.updateProfile(nameInput, rgb, alphaVal);
+	}
+
+	async function copyInviteLink() {
+		if (typeof window === 'undefined') return;
+		try {
+			await navigator.clipboard.writeText(window.location.href);
+			copied = true;
+			setTimeout(() => (copied = false), 1500);
+		} catch {
+			// Ignore clipboard failures
+		}
+	}
+
+	function handleWindowKeydown(e: KeyboardEvent) {
+		if (e.key === 'F10' && store.isHost && store.hasEpisodeAssets) {
+			e.preventDefault();
+			store.startRace(3);
+		}
+	}
+</script>
+
+<svelte:window onkeydown={handleWindowKeydown} />
+
+<section class="dos-window">
+	<div class="dos-titlebar">
+		<span>C:\KEEN\LOBBY.EXE — ROOM [{store.roomId}]</span>
+		<span class={store.connected ? 'ega-text-yellow' : 'ega-text-red'}>
+			{store.connected ? 'ONLINE' : 'OFFLINE'}
+		</span>
+	</div>
+
+	<div class="dos-body lobby-stack">
+		{#if store.connectionError}
+			<div class="ega-text-red">&gt; {store.connectionError}</div>
+		{/if}
+
+		<!-- Callsign + Invite -->
+		<div class="row-split">
+			<label class="field">
+				<span class="field-label">CALLSIGN:</span>
+				<input
+					class="dos-input"
+					type="text"
+					maxlength={14}
+					bind:value={nameInput}
+					onblur={() => applyProfile()}
+					onkeydown={(e) => {
+						if (e.key === 'Enter') applyProfile();
+					}}
+				/>
+			</label>
+
+			<button type="button" class="dos-btn" onclick={copyInviteLink}>
+				{copied ? '[ COPIED URL! ]' : '[ COPY INVITE ]'}
+			</button>
+		</div>
+
+		<!-- Ghost Tint Picker -->
+		<div class="tint-box">
+			<div class="field-label">GHOST TINT COLOR (EGA SWATCHES + CUSTOM RGB):</div>
+			<div class="swatch-row">
+				{#each EGA_SWATCHES as sw (sw.hex)}
+					<button
+						type="button"
+						class="swatch-btn"
+						class:swatch-btn--active={colorHex === sw.hex}
+						style="background-color: {sw.hex}"
+						title={sw.name}
+						onclick={() => applyProfile(sw.rgb)}
+					></button>
+				{/each}
+
+				<label class="custom-picker">
+					<span>RGB:</span>
+					<input
+						type="color"
+						bind:value={colorHex}
+						onchange={() => applyProfile(hexToRgb(colorHex))}
+					/>
+				</label>
+
+				<label class="alpha-slider">
+					<span>ALPHA:{alphaVal}</span>
+					<input
+						type="range"
+						min="64"
+						max="230"
+						bind:value={alphaVal}
+						onchange={() => applyProfile()}
+					/>
+				</label>
+			</div>
+		</div>
+
+		<!-- Episode Selector -->
+		<div class="episode-row">
+			<span class="field-label">EPISODE:</span>
+			<div class="ep-buttons">
+				{#each [1, 2, 3] as ep (ep)}
+					{@const epNum = ep as VorticonEpisode}
+					<button
+						type="button"
+						class="dos-btn"
+						class:dos-btn--active={store.episode === epNum}
+						disabled={!store.isHost}
+						onclick={() => store.setEpisode(epNum)}
+					>
+						{EPISODE_META[epNum].code}: {EPISODE_META[epNum].title}
+					</button>
+				{/each}
+			</div>
+		</div>
+
+		<!-- Racer Roster -->
+		<div class="roster-box">
+			<div class="roster-head">
+				<span>CONNECTED RACERS ({store.players.length})</span>
+				<span>{store.isHost ? 'YOU ARE HOST' : 'WAITING FOR HOST'}</span>
+			</div>
+			{#each store.players as p (p.playerId)}
+				{@const hex = rgbToHex(p.color)}
+				<div class="roster-row">
+					<span class="badge-name">
+						<span style="color: {hex}">[■]</span>
+						<span class="ega-text-white">{p.name}</span>
+						{#if p.playerId === store.hostId}
+							<span class="ega-text-yellow">[HOST]</span>
+						{/if}
+						{#if p.playerId === store.selfId}
+							<span class="ega-text-cyan">(YOU)</span>
+						{/if}
+					</span>
+					<span class={p.ready ? 'ega-text-green' : 'ega-text-yellow'}>
+						{p.ready ? 'READY' : 'STAND-BY'}
+					</span>
+				</div>
+			{/each}
+		</div>
+
+		<!-- Action Footer -->
+		<div class="lobby-actions">
+			<button type="button" class="dos-btn" onclick={() => store.toggleReady()}>
+				{store.selfPlayer?.ready ? '[ UNREADY ]' : '[ F5 - READY UP ]'}
+			</button>
+
+			{#if store.isHost}
+				<div class="host-btns">
+					{#if store.status !== 'lobby'}
+						<button type="button" class="dos-btn" onclick={() => store.resetRace()}>
+							[ RESET ROOM ]
+						</button>
+					{/if}
+					<button
+						type="button"
+						class="dos-btn dos-btn--danger"
+						disabled={!store.hasEpisodeAssets}
+						onclick={() => store.startRace(3)}
+					>
+						[ F10 - START RACE ]
+					</button>
+				</div>
+			{/if}
+		</div>
+	</div>
+</section>
+
+<style>
+	.lobby-stack {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.row-split {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 10px;
+	}
+
+	.field {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		flex: 1;
+		min-width: 180px;
+	}
+
+	.field-label {
+		font-size: 12px;
+		color: var(--ega-yellow);
+		font-weight: 700;
+	}
+
+	.tint-box {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding: 8px;
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-dgrey);
+	}
+
+	.swatch-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.swatch-btn {
+		width: 24px;
+		height: 24px;
+		border: 2px solid var(--ega-black);
+		outline: 2px solid var(--ega-dgrey);
+		cursor: pointer;
+	}
+
+	.swatch-btn--active {
+		outline: 2px solid var(--ega-yellow);
+		transform: scale(1.1);
+	}
+
+	.custom-picker,
+	.alpha-slider {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+		margin-left: 4px;
+	}
+
+	.episode-row {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.ep-buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.roster-box {
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-lgrey);
+		padding: 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.roster-head {
+		display: flex;
+		justify-content: space-between;
+		font-size: 12px;
+		color: var(--ega-lcyan);
+		border-bottom: 1px solid var(--ega-dgrey);
+		padding-bottom: 4px;
+	}
+
+	.roster-row {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		font-size: 13px;
+	}
+
+	.badge-name {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.lobby-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 10px;
+	}
+
+	.host-btns {
+		display: flex;
+		gap: 8px;
+	}
+</style>

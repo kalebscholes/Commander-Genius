@@ -1,0 +1,318 @@
+import { unzipSync } from 'fflate';
+import type { VorticonEpisode } from '../net/protocol';
+
+export interface TelemetrySnapshot {
+	episode: number;
+	levelId: number;
+	x: number;
+	y: number;
+	spriteFrame: number;
+	direction: number;
+	completedMask: number;
+	itemsMask: number;
+	countdownMsRemaining: number;
+	inGameplay: boolean;
+}
+
+export interface DetectedEpisodes {
+	1: boolean;
+	2: boolean;
+	3: boolean;
+}
+
+interface EmscriptenFS {
+	mkdirTree(path: string): void;
+	mount(type: unknown, opts: Record<string, unknown>, mountpoint: string): void;
+	syncfs(populate: boolean, callback: (err: unknown) => void): void;
+	writeFile(path: string, data: Uint8Array): void;
+	readdir(path: string): string[];
+	stat(path: string): { mode: number };
+	unlink(path: string): void;
+	filesystems: {
+		IDBFS: unknown;
+	};
+}
+
+interface CGeniusModule {
+	canvas?: HTMLCanvasElement;
+	FS: EmscriptenFS;
+	HEAP32: Int32Array;
+	HEAPU32: Uint32Array;
+	callMain(args?: string[]): void;
+	ccall(
+		ident: string,
+		returnType: string | null,
+		argTypes: string[],
+		args: unknown[]
+	): unknown;
+	cwrap(
+		ident: string,
+		returnType: string | null,
+		argTypes: string[]
+	): (...args: unknown[]) => unknown;
+}
+
+function detectEpisodeFromFilename(filename: string): VorticonEpisode | null {
+	const base = filename.split(/[\\/]/).pop()?.toLowerCase() ?? '';
+	if (!base) return null;
+	if (base === 'keen1.exe' || base.endsWith('.ck1') || base.includes('keen1')) return 1;
+	if (base === 'keen2.exe' || base.endsWith('.ck2') || base.includes('keen2')) return 2;
+	if (base === 'keen3.exe' || base.endsWith('.ck3') || base.includes('keen3')) return 3;
+	return null;
+}
+
+export class KeenWasmBridge {
+	private mod: CGeniusModule | null = null;
+	private telemetryPtr = 0;
+	private started = false;
+	private idbfsMounted = false;
+
+	private fnUpdateGhost: ((...args: number[]) => void) | null = null;
+	private fnSetAppearance: ((...args: number[]) => void) | null = null;
+	private fnRemoveGhost: ((playerId: number) => void) | null = null;
+	private fnClearGhosts: (() => void) | null = null;
+	private fnStartCountdown: ((seconds: number, seed: number) => void) | null = null;
+	private fnLaunchEpisode: ((episode: number) => void) | null = null;
+
+	get isReady(): boolean {
+		return this.mod !== null;
+	}
+
+	get isStarted(): boolean {
+		return this.started;
+	}
+
+	async init(canvas: HTMLCanvasElement): Promise<DetectedEpisodes> {
+		if (this.mod) {
+			this.mod.canvas = canvas;
+			return this.scanCachedEpisodes();
+		}
+
+		const wasmUrl = '/wasm/cgenius.js';
+		const factoryMod = (await import(/* @vite-ignore */ wasmUrl)) as {
+			default: (opts: Record<string, unknown>) => Promise<CGeniusModule>;
+		};
+
+		const mod = await factoryMod.default({
+			canvas,
+			noInitialRun: true,
+			locateFile: (path: string) => (path.endsWith('.wasm') ? `/wasm/${path}` : path),
+			print: (text: string) => console.debug('[CG-WASM]', text),
+			printErr: (text: string) => console.warn('[CG-WASM]', text)
+		});
+
+		this.mod = mod;
+		this.bindExports(mod);
+		await this.mountStorage(mod);
+		return this.scanCachedEpisodes();
+	}
+
+	private bindExports(mod: CGeniusModule) {
+		this.telemetryPtr = Number(mod.ccall('get_keen_telemetry_ptr', 'number', [], []));
+		this.fnUpdateGhost = mod.cwrap('update_remote_ghost', null, [
+			'number',
+			'number',
+			'number',
+			'number',
+			'number',
+			'number'
+		]) as (...args: number[]) => void;
+		this.fnSetAppearance = mod.cwrap('set_ghost_appearance', null, [
+			'number',
+			'number',
+			'number',
+			'number',
+			'number'
+		]) as (...args: number[]) => void;
+		this.fnRemoveGhost = mod.cwrap('remove_remote_ghost', null, ['number']) as (
+			playerId: number
+		) => void;
+		this.fnClearGhosts = mod.cwrap('clear_all_remote_ghosts', null, []) as () => void;
+		this.fnStartCountdown = mod.cwrap('start_race_countdown', null, [
+			'number',
+			'number'
+		]) as (seconds: number, seed: number) => void;
+		this.fnLaunchEpisode = mod.cwrap('launch_vorticon_episode', null, ['number']) as (
+			episode: number
+		) => void;
+	}
+
+	private async mountStorage(mod: CGeniusModule): Promise<void> {
+		const FS = mod.FS;
+		FS.mkdirTree('/keen/games/keen1');
+		FS.mkdirTree('/keen/games/keen2');
+		FS.mkdirTree('/keen/games/keen3');
+
+		try {
+			FS.mount(FS.filesystems.IDBFS, {}, '/keen');
+			this.idbfsMounted = true;
+			await new Promise<void>((resolve) => {
+				FS.syncfs(true, (err) => {
+					if (err) console.warn('IDBFS sync-in warning:', err);
+					resolve();
+				});
+			});
+			// Re-ensure subdirectories exist after IDBFS sync
+			FS.mkdirTree('/keen/games/keen1');
+			FS.mkdirTree('/keen/games/keen2');
+			FS.mkdirTree('/keen/games/keen3');
+		} catch (err) {
+			console.warn('IDBFS unavailable, falling back to MEMFS:', err);
+			this.idbfsMounted = false;
+		}
+	}
+
+	private async persistStorage(): Promise<void> {
+		if (!this.mod || !this.idbfsMounted) return;
+		await new Promise<void>((resolve) => {
+			this.mod!.FS.syncfs(false, (err) => {
+				if (err) console.warn('IDBFS sync-out warning:', err);
+				resolve();
+			});
+		});
+	}
+
+	scanCachedEpisodes(): DetectedEpisodes {
+		const detected: DetectedEpisodes = { 1: false, 2: false, 3: false };
+		if (!this.mod) return detected;
+
+		const FS = this.mod.FS;
+		for (const ep of [1, 2, 3] as VorticonEpisode[]) {
+			const dir = `/keen/games/keen${ep}`;
+			try {
+				const entries = FS.readdir(dir).map((e) => e.toLowerCase());
+				const hasExe = entries.includes(`keen${ep}.exe`);
+				const hasData = entries.some((e) => e.endsWith(`.ck${ep}`));
+				detected[ep] = hasExe && hasData;
+			} catch {
+				detected[ep] = false;
+			}
+		}
+		return detected;
+	}
+
+	async ingestFiles(files: File[], persist = true): Promise<{ written: number; detected: DetectedEpisodes }> {
+		if (!this.mod) {
+			throw new Error('WASM module not initialized');
+		}
+
+		const FS = this.mod.FS;
+		let written = 0;
+
+		const writeSingleFile = (rawName: string, data: Uint8Array) => {
+			const base = rawName.split(/[\\/]/).pop()?.toLowerCase();
+			if (!base || base.startsWith('.')) return;
+
+			const ep = detectEpisodeFromFilename(base);
+			if (ep) {
+				const targetDir = `/keen/games/keen${ep}`;
+				FS.mkdirTree(targetDir);
+				FS.writeFile(`${targetDir}/${base}`, data);
+				written++;
+			}
+		};
+
+		for (const file of files) {
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			if (file.name.toLowerCase().endsWith('.zip')) {
+				const entries = unzipSync(bytes);
+				for (const [entryName, entryData] of Object.entries(entries)) {
+					if (entryName.endsWith('/') || entryData.byteLength === 0) continue;
+					writeSingleFile(entryName, entryData);
+				}
+			} else {
+				writeSingleFile(file.name, bytes);
+			}
+		}
+
+		if (persist && written > 0) {
+			await this.persistStorage();
+		}
+
+		return {
+			written,
+			detected: this.scanCachedEpisodes()
+		};
+	}
+
+	async clearCachedAssets(): Promise<DetectedEpisodes> {
+		if (!this.mod) return { 1: false, 2: false, 3: false };
+		const FS = this.mod.FS;
+
+		for (const ep of [1, 2, 3] as VorticonEpisode[]) {
+			const dir = `/keen/games/keen${ep}`;
+			try {
+				for (const entry of FS.readdir(dir)) {
+					if (entry === '.' || entry === '..') continue;
+					FS.unlink(`${dir}/${entry}`);
+				}
+			} catch {
+				// Ignore missing dirs
+			}
+		}
+
+		await this.persistStorage();
+		return this.scanCachedEpisodes();
+	}
+
+	startEngine(episode?: VorticonEpisode) {
+		if (!this.mod) return;
+		if (!this.started) {
+			this.started = true;
+			this.mod.callMain([]);
+		}
+		if (episode) {
+			this.launchEpisode(episode);
+		}
+	}
+
+	launchEpisode(episode: VorticonEpisode) {
+		this.fnLaunchEpisode?.(episode);
+	}
+
+	readTelemetry(): TelemetrySnapshot | null {
+		if (!this.mod || !this.telemetryPtr) return null;
+		const base = this.telemetryPtr >> 2;
+		const i32 = this.mod.HEAP32;
+		const u32 = this.mod.HEAPU32;
+		return {
+			episode: i32[base + 0],
+			levelId: i32[base + 1],
+			x: i32[base + 2],
+			y: i32[base + 3],
+			spriteFrame: i32[base + 4],
+			direction: i32[base + 5],
+			completedMask: u32[base + 6],
+			itemsMask: u32[base + 7],
+			countdownMsRemaining: i32[base + 8],
+			inGameplay: u32[base + 9] !== 0
+		};
+	}
+
+	updateRemoteGhost(
+		playerId: number,
+		levelId: number,
+		x: number,
+		y: number,
+		spriteFrame: number,
+		direction: number
+	) {
+		this.fnUpdateGhost?.(playerId, levelId, x, y, spriteFrame, direction);
+	}
+
+	setGhostAppearance(playerId: number, r: number, g: number, b: number, alpha: number) {
+		this.fnSetAppearance?.(playerId, r, g, b, alpha);
+	}
+
+	removeRemoteGhost(playerId: number) {
+		this.fnRemoveGhost?.(playerId);
+	}
+
+	clearAllGhosts() {
+		this.fnClearGhosts?.();
+	}
+
+	startRaceCountdown(seconds: number, rngSeed: number) {
+		this.fnStartCountdown?.(seconds, rngSeed >>> 0);
+	}
+}
