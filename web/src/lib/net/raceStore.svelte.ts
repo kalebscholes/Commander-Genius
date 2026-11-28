@@ -12,7 +12,7 @@ import type {
 import { KeenWasmBridge, type SaveSlotInfo, type TelemetrySnapshot } from '../wasm/keenBridge';
 import { assetVault } from '../assets/assetVault.svelte';
 import { highScoresStore } from '../scores/highScores.svelte';
-import { countCompletedLevels } from '../theme/ega';
+import { countCompletedLevels, rgbToHex } from '../theme/ega';
 import {
 	PRESET_CODE_MAP,
 	detectBrowserOS,
@@ -45,6 +45,19 @@ export interface DosErrorEntry {
 	retry?: () => void;
 }
 
+export interface GhostOverlayMarker {
+	playerId: number;
+	name: string;
+	colorHex: string;
+	alpha: number;
+	normX: number;
+	normY: number;
+	onScreen: boolean;
+	dirX: number;
+	dirY: number;
+	distTiles: number;
+}
+
 export class RaceStore {
 	roomId = $state('');
 	connected = $state(false);
@@ -73,6 +86,8 @@ export class RaceStore {
 	wasmReady = $state(false);
 	engineStarted = $state(false);
 	localTelemetry = $state<TelemetrySnapshot | null>(null);
+	ghostMarkers = $state<GhostOverlayMarker[]>([]);
+	showGhostLabels = $state(true);
 
 	browserOS = $state<BrowserOS>('windows');
 	controlMode = $state<StoredControlMode>('classic');
@@ -354,6 +369,14 @@ export class RaceStore {
 			this.socket = null;
 		}
 		this.connected = false;
+		this.ghostMarkers = [];
+	}
+
+	toggleGhostLabels() {
+		this.showGhostLabels = !this.showGhostLabels;
+		if (!this.showGhostLabels) {
+			this.ghostMarkers = [];
+		}
 	}
 
 	async initWasm(canvas: HTMLCanvasElement) {
@@ -768,6 +791,7 @@ export class RaceStore {
 				}));
 				this.bridge.resetRaceToLobby();
 				this.bridge.clearAllGhosts();
+				this.ghostMarkers = [];
 				if (this.localTelemetry) {
 					this.localTelemetry = {
 						...this.localTelemetry,
@@ -948,6 +972,36 @@ export class RaceStore {
 					}
 				}
 			}
+
+			if (this.engineStarted && this.inGameplay && !this.isPaused && this.showGhostLabels) {
+				const rawMarkers = this.bridge.readProjectedGhosts();
+				if (rawMarkers.length > 0) {
+					const byId = new Map(this.players.map((p) => [p.playerId, p]));
+					const nextMarkers: GhostOverlayMarker[] = [];
+					for (const raw of rawMarkers) {
+						if (raw.playerId === this.selfId) continue;
+						const player = byId.get(raw.playerId);
+						nextMarkers.push({
+							playerId: raw.playerId,
+							name: player?.name ?? `KEEN_${raw.playerId}`,
+							colorHex: player ? rgbToHex(player.color) : '#55FFFF',
+							alpha: player?.alpha ?? 165,
+							normX: raw.normX,
+							normY: raw.normY,
+							onScreen: raw.onScreen,
+							dirX: raw.dirX,
+							dirY: raw.dirY,
+							distTiles: raw.distTiles
+						});
+					}
+					this.ghostMarkers = nextMarkers;
+				} else if (this.ghostMarkers.length > 0) {
+					this.ghostMarkers = [];
+				}
+			} else if (this.ghostMarkers.length > 0) {
+				this.ghostMarkers = [];
+			}
+
 			this.clockRaf = requestAnimationFrame(tickClock);
 		};
 		this.clockRaf = requestAnimationFrame(tickClock);

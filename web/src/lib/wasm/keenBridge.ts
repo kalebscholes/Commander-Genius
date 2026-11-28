@@ -52,12 +52,24 @@ interface EmscriptenFS {
 	};
 }
 
+export interface ProjectedGhostMarker {
+	playerId: number;
+	normX: number;
+	normY: number;
+	onScreen: boolean;
+	dirX: number;
+	dirY: number;
+	distTiles: number;
+	levelId: number;
+}
+
 interface CGeniusModule {
 	canvas?: HTMLCanvasElement;
 	FS: EmscriptenFS;
 	IDBFS?: unknown;
 	HEAP32: Int32Array;
 	HEAPU32: Uint32Array;
+	HEAPF32?: Float32Array;
 	callMain(args?: string[]): void;
 	ccall(
 		ident: string,
@@ -75,9 +87,13 @@ interface CGeniusModule {
 export class KeenWasmBridge {
 	private mod: CGeniusModule | null = null;
 	private telemetryPtr = 0;
+	private projectedGhostsPtr = 0;
+	private cachedHeapBuffer: ArrayBufferLike | null = null;
+	private cachedHeapF32: Float32Array | null = null;
 	private started = false;
 	private idbfsMounted = false;
 
+	private fnGetProjectedGhostCount: (() => number) | null = null;
 	private fnUpdateGhost: ((...args: number[]) => void) | null = null;
 	private fnSetAppearance: ((...args: number[]) => void) | null = null;
 	private fnRemoveGhost: ((playerId: number) => void) | null = null;
@@ -149,6 +165,12 @@ export class KeenWasmBridge {
 
 	private bindExports(mod: CGeniusModule) {
 		this.telemetryPtr = Number(mod.ccall('get_keen_telemetry_ptr', 'number', [], []));
+		this.projectedGhostsPtr = Number(mod.ccall('get_projected_ghosts_ptr', 'number', [], []));
+		this.fnGetProjectedGhostCount = mod.cwrap(
+			'get_projected_ghost_count',
+			'number',
+			[]
+		) as () => number;
 		this.fnUpdateGhost = mod.cwrap('update_remote_ghost', null, [
 			'number',
 			'number',
@@ -456,6 +478,48 @@ export class KeenWasmBridge {
 			saveLoadSeq: u32[base + 18],
 			lastSaveLoadStatus: i32[base + 19]
 		};
+	}
+
+	private getHeapF32(): Float32Array | null {
+		if (!this.mod) return null;
+		if (this.mod.HEAPF32) return this.mod.HEAPF32;
+		const buf = this.mod.HEAP32.buffer;
+		if (this.cachedHeapBuffer !== buf || !this.cachedHeapF32) {
+			this.cachedHeapBuffer = buf;
+			this.cachedHeapF32 = new Float32Array(buf);
+		}
+		return this.cachedHeapF32;
+	}
+
+	readProjectedGhosts(): ProjectedGhostMarker[] {
+		if (!this.mod || !this.projectedGhostsPtr || !this.fnGetProjectedGhostCount) {
+			return [];
+		}
+		const rawCount = this.fnGetProjectedGhostCount();
+		const count = Math.max(0, Math.min(16, rawCount));
+		if (count === 0) return [];
+
+		const f32 = this.getHeapF32();
+		if (!f32) return [];
+
+		const base = this.projectedGhostsPtr >> 2;
+		const i32 = this.mod.HEAP32;
+		const markers: ProjectedGhostMarker[] = [];
+
+		for (let i = 0; i < count; i++) {
+			const off = base + i * 8;
+			markers.push({
+				playerId: i32[off + 0],
+				normX: f32[off + 1],
+				normY: f32[off + 2],
+				onScreen: i32[off + 3] !== 0,
+				dirX: f32[off + 4],
+				dirY: f32[off + 5],
+				distTiles: i32[off + 6],
+				levelId: i32[off + 7]
+			});
+		}
+		return markers;
 	}
 
 	async setControlPreset(presetCode: number, applyNow: boolean): Promise<void> {

@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import type { RaceStore } from '../net/raceStore.svelte';
 	import { formatMoveBindingLabel, formatSdlKeyLabel } from '../input/keybindings';
+	import GhostOverlay from './GhostOverlay.svelte';
 
 	interface Props {
 		store: RaceStore;
@@ -57,6 +58,13 @@
 			<button
 				type="button"
 				class="dos-btn"
+				onclick={() => store.toggleGhostLabels()}
+			>
+				{store.showGhostLabels ? '[ LABELS: ON ]' : '[ LABELS: OFF ]'}
+			</button>
+			<button
+				type="button"
+				class="dos-btn"
 				onclick={() => (scanlinesEnabled = !scanlinesEnabled)}
 			>
 				{scanlinesEnabled ? '[ CRT: ON ]' : '[ CRT: OFF ]'}
@@ -80,6 +88,10 @@
 				tabindex="0"
 				oncontextmenu={(e) => e.preventDefault()}
 			></canvas>
+
+			{#if store.engineStarted && store.showGhostLabels}
+				<GhostOverlay markers={store.ghostMarkers} />
+			{/if}
 
 			{#if scanlinesEnabled}
 				<div class="dos-scanlines"></div>

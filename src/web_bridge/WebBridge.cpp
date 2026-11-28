@@ -82,6 +82,8 @@ namespace
 
     std::unordered_map<int, CGhostPlayer> g_ghosts;
     std::unordered_map<int, GhostAppearance> g_appearances;
+    ProjectedGhostMarker g_projected_ghosts[MAX_PROJECTED_GHOSTS] = {};
+    int32_t g_projected_ghost_count = 0;
 
     bool g_pending_race_start = false;
     uint32_t g_pending_rng_seed = 0;
@@ -105,6 +107,44 @@ namespace
 
     // 128 pixels in CSF coordinates (1 << STC = 16 -> 128 * 16 = 2048)
     constexpr float TELEPORT_SNAP_THRESHOLD_CSF = 2048.0f;
+
+    void projectGamePointToCanvas(float gx, float gy,
+                                  int gameW, int gameH,
+                                  float &outNormX, float &outNormY)
+    {
+        const float safeW = static_cast<float>(std::max(1, gameW));
+        const float safeH = static_cast<float>(std::max(1, gameH));
+        outNormX = gx / safeW;
+        outNormY = gy / safeH;
+
+        if (!gVideoDriver.mpVideoEngine)
+            return;
+
+        const auto active = gVideoDriver.mpVideoEngine->getActiveAreaRect();
+        if (active.dim.x == 0 || active.dim.y == 0)
+            return;
+
+        const float lx = static_cast<float>(active.pos.x) + outNormX * static_cast<float>(active.dim.x);
+        const float ly = static_cast<float>(active.pos.y) + outNormY * static_cast<float>(active.dim.y);
+
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+        if (SDL_Renderer *ren = gVideoDriver.Renderer())
+        {
+            int outW = 0;
+            int outH = 0;
+            if (SDL_GetRendererOutputSize(ren, &outW, &outH) == 0 && outW > 0 && outH > 0)
+            {
+                float sx = 1.0f;
+                float sy = 1.0f;
+                SDL_Rect vp{0, 0, 0, 0};
+                SDL_RenderGetScale(ren, &sx, &sy);
+                SDL_RenderGetViewport(ren, &vp);
+                outNormX = ((lx + static_cast<float>(vp.x)) * sx) / static_cast<float>(outW);
+                outNormY = ((ly + static_cast<float>(vp.y)) * sy) / static_cast<float>(outH);
+            }
+        }
+#endif
+    }
 } // namespace
 
 void CGhostPlayer::updateTarget(int new_level_id,
@@ -166,6 +206,16 @@ extern "C" {
 CG_WEB_EXPORT const KeenTelemetry* get_keen_telemetry_ptr()
 {
     return &g_telemetry;
+}
+
+CG_WEB_EXPORT const ProjectedGhostMarker* get_projected_ghosts_ptr()
+{
+    return g_projected_ghosts;
+}
+
+CG_WEB_EXPORT int32_t get_projected_ghost_count()
+{
+    return g_projected_ghost_count;
 }
 
 CG_WEB_EXPORT int32_t get_keen_level_id()
@@ -251,11 +301,21 @@ CG_WEB_EXPORT void remove_remote_ghost(int player_id)
 {
     g_ghosts.erase(player_id);
     g_appearances.erase(player_id);
+    int32_t writeIdx = 0;
+    for (int32_t i = 0; i < g_projected_ghost_count; ++i)
+    {
+        if (g_projected_ghosts[i].player_id != player_id)
+        {
+            g_projected_ghosts[writeIdx++] = g_projected_ghosts[i];
+        }
+    }
+    g_projected_ghost_count = writeIdx;
 }
 
 CG_WEB_EXPORT void clear_all_remote_ghosts()
 {
     g_ghosts.clear();
+    g_projected_ghost_count = 0;
 }
 
 CG_WEB_EXPORT void start_race_at_level(int seconds, uint32_t rng_seed, int start_level)
@@ -428,6 +488,12 @@ void clearGameplayState()
     g_telemetry.in_gameplay = 0u;
     g_telemetry.is_paused = 0u;
     g_telemetry.last_completed_level = -1;
+    g_projected_ghost_count = 0;
+}
+
+void clearProjectedGhosts()
+{
+    g_projected_ghost_count = 0;
 }
 
 void tickCountdown(float delta_ms)
@@ -455,16 +521,38 @@ void stepGhosts(float delta_ms)
 
 void drawGhosts(const std::shared_ptr<CMap> &map, int local_level_id)
 {
+    g_projected_ghost_count = 0;
+
     if (!map || map->getNumScrollingPlanes() <= 0)
         return;
 
     const int numSprites = gGraphics.getNumSprites(0);
-    if (numSprites <= 0)
-        return;
-
     const auto scroll = map->getMainScrollCoords();
     const auto visGA = gVideoDriver.mpVideoEngine->mRelativeVisGameArea;
     const SDL_Rect gameres = gVideoDriver.getGameResolution().SDLRect();
+    if (gameres.w <= 0 || gameres.h <= 0)
+        return;
+
+    // Project active game viewport corners into normalized [0..1] canvas coordinates
+    float boxMinX = 0.0f, boxMinY = 0.0f;
+    float boxMaxX = 1.0f, boxMaxY = 1.0f;
+    projectGamePointToCanvas(0.0f, 0.0f, gameres.w, gameres.h, boxMinX, boxMinY);
+    projectGamePointToCanvas(static_cast<float>(gameres.w), static_cast<float>(gameres.h),
+                             gameres.w, gameres.h, boxMaxX, boxMaxY);
+
+    const float boxW = std::max(0.01f, boxMaxX - boxMinX);
+    const float boxH = std::max(0.01f, boxMaxY - boxMinY);
+    const float boxCx = boxMinX + boxW * 0.5f;
+    const float boxCy = boxMinY + boxH * 0.5f;
+
+    // Inset bounds for off-screen edge indicators so pills never clip against the CRT border
+    const float edgeMinX = boxMinX + boxW * 0.09f;
+    const float edgeMaxX = boxMaxX - boxW * 0.09f;
+    const float edgeMinY = boxMinY + boxH * 0.08f;
+    const float edgeMaxY = boxMaxY - boxH * 0.08f;
+
+    const float screenCenterX = static_cast<float>(gameres.w) * 0.5f;
+    const float screenCenterY = static_cast<float>(gameres.h) * 0.5f;
 
     for (const auto &kv : g_ghosts)
     {
@@ -475,43 +563,128 @@ void drawGhosts(const std::shared_ptr<CMap> &map, int local_level_id)
         if (ghost.level_id != local_level_id)
             continue;
 
-        if (ghost.sprite_frame < 0 || ghost.sprite_frame >= numSprites)
-            continue;
-
-        GsSprite &sprite = gGraphics.getSprite(0, ghost.sprite_frame);
-        if (sprite.empty())
-            continue;
-
         const int csfX = static_cast<int>(std::lround(ghost.render_x));
         const int csfY = static_cast<int>(std::lround(ghost.render_y));
-
         const int scrX = (csfX >> STC) - scroll.x;
         const int scrY = (csfY >> STC) - scroll.y;
 
-        if (scrX >= gameres.w || scrY >= gameres.h)
-            continue;
+        int showX = scrX;
+        int showY = scrY;
+        int origW = 16;
+        int origH = (local_level_id == 0) ? 16 : 24;
 
-        const int showX = scrX + sprite.getXOffset();
-        const int showY = scrY + sprite.getYOffset();
-
-        int w = sprite.getWidth();
-        int h = sprite.getHeight();
-
-        if (showX + w < visGA.pos.x || showX > visGA.pos.x + visGA.dim.x + 16)
-            continue;
-        if (showY + h < visGA.pos.y || showY > visGA.pos.y + visGA.dim.y + 16)
-            continue;
-
-        if (showX + w > visGA.pos.x + visGA.dim.x + 16)
-            w = w - ((showX + w) - (visGA.pos.x + visGA.dim.x + 16));
-        if (showY + h > visGA.pos.y + visGA.dim.y + 16)
-            h = h - ((showY + h) - (visGA.pos.y + visGA.dim.y + 16));
-
-        if (w > 0 && h > 0)
+        GsSprite *spritePtr = nullptr;
+        if (numSprites > 0 && ghost.sprite_frame >= 0 && ghost.sprite_frame < numSprites)
         {
-            sprite.drawTintedSprite(showX, showY, w, h,
-                                    ghost.r, ghost.g, ghost.b, ghost.alpha);
+            GsSprite &candidate = gGraphics.getSprite(0, ghost.sprite_frame);
+            if (!candidate.empty())
+            {
+                spritePtr = &candidate;
+                showX = scrX + candidate.getXOffset();
+                showY = scrY + candidate.getYOffset();
+                origW = std::max(1, static_cast<int>(candidate.getWidth()));
+                origH = std::max(1, static_cast<int>(candidate.getHeight()));
+            }
         }
+
+        // Draw translucent tinted Keen sprite when visible inside the viewport
+        if (spritePtr != nullptr && scrX < gameres.w && scrY < gameres.h)
+        {
+            int drawW = origW;
+            int drawH = origH;
+
+            const bool insideVis =
+                (showX + drawW >= visGA.pos.x) &&
+                (showX <= visGA.pos.x + visGA.dim.x + 16) &&
+                (showY + drawH >= visGA.pos.y) &&
+                (showY <= visGA.pos.y + visGA.dim.y + 16);
+
+            if (insideVis)
+            {
+                if (showX + drawW > visGA.pos.x + visGA.dim.x + 16)
+                    drawW -= ((showX + drawW) - (visGA.pos.x + visGA.dim.x + 16));
+                if (showY + drawH > visGA.pos.y + visGA.dim.y + 16)
+                    drawH -= ((showY + drawH) - (visGA.pos.y + visGA.dim.y + 16));
+
+                if (drawW > 0 && drawH > 0)
+                {
+                    spritePtr->drawTintedSprite(showX, showY, drawW, drawH,
+                                                ghost.r, ghost.g, ghost.b, ghost.alpha);
+                }
+            }
+        }
+
+        // Project marker for the web overlay (on-screen above head or off-screen edge badge)
+        if (g_projected_ghost_count >= MAX_PROJECTED_GHOSTS)
+            continue;
+
+        const float anchorX = static_cast<float>(showX) + static_cast<float>(origW) * 0.5f;
+        const float headY = static_cast<float>(showY);
+        const float centerY = static_cast<float>(showY) + static_cast<float>(origH) * 0.5f;
+
+        const bool isOnScreen =
+            (showX + origW > 0) &&
+            (showX < gameres.w) &&
+            (showY + origH > 0) &&
+            (showY < gameres.h);
+
+        ProjectedGhostMarker &marker = g_projected_ghosts[g_projected_ghost_count++];
+        marker.player_id = ghost.player_id;
+        marker.level_id = local_level_id;
+
+        if (isOnScreen)
+        {
+            float nx = 0.5f;
+            float ny = 0.5f;
+            projectGamePointToCanvas(anchorX, headY, gameres.w, gameres.h, nx, ny);
+            marker.norm_x = std::clamp(nx, boxMinX + boxW * 0.04f, boxMaxX - boxW * 0.04f);
+            marker.norm_y = std::clamp(ny, boxMinY + boxH * 0.09f, boxMaxY - boxH * 0.04f);
+            marker.on_screen = 1;
+            marker.dir_x = 0.0f;
+            marker.dir_y = 0.0f;
+            marker.dist_tiles = 0;
+        }
+        else
+        {
+            const float dx = anchorX - screenCenterX;
+            const float dy = centerY - screenCenterY;
+            const float len = std::hypot(dx, dy);
+            const float ux = (len > 0.001f) ? (dx / len) : 1.0f;
+            const float uy = (len > 0.001f) ? (dy / len) : 0.0f;
+
+            // Scale direction into normalized canvas aspect so ray points accurately to off-screen target
+            const float dirCanvasX = ux * boxW;
+            const float dirCanvasY = uy * boxH;
+
+            float tx = 1e9f;
+            if (std::fabs(dirCanvasX) > 1e-5f)
+            {
+                tx = (dirCanvasX > 0.0f) ? ((edgeMaxX - boxCx) / dirCanvasX)
+                                         : ((edgeMinX - boxCx) / dirCanvasX);
+            }
+            float ty = 1e9f;
+            if (std::fabs(dirCanvasY) > 1e-5f)
+            {
+                ty = (dirCanvasY > 0.0f) ? ((edgeMaxY - boxCy) / dirCanvasY)
+                                         : ((edgeMinY - boxCy) / dirCanvasY);
+            }
+            const float t = std::max(0.0f, std::min(tx, ty));
+
+            marker.norm_x = std::clamp(boxCx + dirCanvasX * t, edgeMinX, edgeMaxX);
+            marker.norm_y = std::clamp(boxCy + dirCanvasY * t, edgeMinY, edgeMaxY);
+            marker.on_screen = 0;
+            marker.dir_x = ux;
+            marker.dir_y = uy;
+            marker.dist_tiles = std::max(1, static_cast<int>(std::lround(len / 16.0f)));
+        }
+    }
+
+    if (g_projected_ghost_count > 1)
+    {
+        std::sort(g_projected_ghosts, g_projected_ghosts + g_projected_ghost_count,
+                  [](const ProjectedGhostMarker &a, const ProjectedGhostMarker &b) {
+                      return a.player_id < b.player_id;
+                  });
     }
 }
 

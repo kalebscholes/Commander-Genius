@@ -37,10 +37,30 @@ struct KeenTelemetry
     int32_t  last_save_load_status;  // +19: 1=save ok, -1=save fail, 2=load ok, -2=load fail
 };
 
+constexpr int MAX_PROJECTED_GHOSTS = 16;
+
+/**
+ * Projected screen-space marker for a remote ghost in the current stage/map.
+ * 8 x 4-byte fields (32 bytes) for direct HEAP32 / HEAPF32 reads from JS.
+ */
+struct ProjectedGhostMarker
+{
+    int32_t player_id;   // +0: Remote player ID
+    float   norm_x;      // +1: Normalized canvas X [0..1]
+    float   norm_y;      // +2: Normalized canvas Y [0..1]
+    int32_t on_screen;   // +3: 1 = visible on-screen, 0 = off-screen edge indicator
+    float   dir_x;       // +4: Unit vector X toward off-screen ghost
+    float   dir_y;       // +5: Unit vector Y toward off-screen ghost
+    int32_t dist_tiles;  // +6: Approximate tile distance from viewport center
+    int32_t level_id;    // +7: Level ID (0 = Overworld Map, 1..16 = Stage)
+};
+
 extern "C" {
 
 // State Export (C++ -> JS)
-CG_WEB_EXPORT const KeenTelemetry* get_keen_telemetry_ptr();
+CG_WEB_EXPORT const KeenTelemetry*        get_keen_telemetry_ptr();
+CG_WEB_EXPORT const ProjectedGhostMarker* get_projected_ghosts_ptr();
+CG_WEB_EXPORT int32_t                     get_projected_ghost_count();
 CG_WEB_EXPORT int32_t  get_keen_level_id();
 CG_WEB_EXPORT int32_t  get_keen_x_pos();
 CG_WEB_EXPORT int32_t  get_keen_y_pos();

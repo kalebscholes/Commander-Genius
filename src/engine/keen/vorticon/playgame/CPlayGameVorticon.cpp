@@ -877,7 +877,11 @@ void CPlayGameVorticon::collectHighScoreInfo(CHighScores &highScores)
 // This function draws the objects that need to be seen on the screen
 void CPlayGameVorticon::drawObjects()
 {
-    if(m_hideobjects) return;
+    if(m_hideobjects)
+    {
+        WebBridge::clearProjectedGhosts();
+        return;
+    }
 
     for( auto &obj : mSpriteObjectContainer )
         obj->draw();
