@@ -74,6 +74,8 @@ export class KeenWasmBridge {
 	private fnStartCountdown: ((seconds: number, seed: number) => void) | null = null;
 	private fnLaunchEpisode: ((episode: number) => void) | null = null;
 
+	private onRuntimeError: ((source: 'WASM' | 'VFS', message: string) => void) | null = null;
+
 	get isReady(): boolean {
 		return this.mod !== null;
 	}
@@ -82,7 +84,13 @@ export class KeenWasmBridge {
 		return this.started;
 	}
 
-	async init(canvas: HTMLCanvasElement): Promise<DetectedEpisodes> {
+	async init(
+		canvas: HTMLCanvasElement,
+		onRuntimeError?: (source: 'WASM' | 'VFS', message: string) => void
+	): Promise<DetectedEpisodes> {
+		if (onRuntimeError) {
+			this.onRuntimeError = onRuntimeError;
+		}
 		if (this.mod) {
 			this.mod.canvas = canvas;
 			return this.scanCachedEpisodes();
@@ -98,7 +106,16 @@ export class KeenWasmBridge {
 			noInitialRun: true,
 			locateFile: (path: string) => (path.endsWith('.wasm') ? `/wasm/${path}` : path),
 			print: (text: string) => console.debug('[CG-WASM]', text),
-			printErr: (text: string) => console.warn('[CG-WASM]', text)
+			printErr: (text: string) => {
+				console.warn('[CG-WASM]', text);
+				if (/error|fatal|abort|failed|cannot|unable/i.test(text)) {
+					this.onRuntimeError?.('WASM', text);
+				}
+			},
+			onAbort: (what: unknown) => {
+				const msg = typeof what === 'string' ? what : 'WebAssembly runtime aborted';
+				this.onRuntimeError?.('WASM', `ABORT: ${msg}`);
+			}
 		});
 
 		this.mod = mod;
@@ -148,7 +165,9 @@ export class KeenWasmBridge {
 			this.idbfsMounted = true;
 			await new Promise<void>((resolve) => {
 				FS.syncfs(true, (err) => {
-					if (err) console.warn('IDBFS sync-in warning:', err);
+					if (err) {
+						this.onRuntimeError?.('VFS', `IDBFS READ FAULT: ${String(err)}`);
+					}
 					resolve();
 				});
 			});
@@ -157,7 +176,10 @@ export class KeenWasmBridge {
 			FS.mkdirTree('/keen/games/keen2');
 			FS.mkdirTree('/keen/games/keen3');
 		} catch (err) {
-			console.warn('IDBFS unavailable, falling back to MEMFS:', err);
+			this.onRuntimeError?.(
+				'VFS',
+				`IDBFS UNAVAILABLE (USING VOLATILE MEMFS): ${err instanceof Error ? err.message : String(err)}`
+			);
 			this.idbfsMounted = false;
 		}
 	}
@@ -191,13 +213,17 @@ export class KeenWasmBridge {
 		return detected;
 	}
 
-	async ingestFiles(files: File[], persist = true): Promise<{ written: number; detected: DetectedEpisodes }> {
+	async ingestFiles(
+		files: File[],
+		persist = true
+	): Promise<{ written: number; detected: DetectedEpisodes; warnings: string[] }> {
 		if (!this.mod) {
-			throw new Error('WASM module not initialized');
+			throw new Error('WASM MODULE NOT INITIALIZED');
 		}
 
 		const FS = this.mod.FS;
 		let written = 0;
+		const warnings: string[] = [];
 
 		const writeSingleFile = (rawName: string, data: Uint8Array) => {
 			const base = rawName.split(/[\\/]/).pop()?.toLowerCase();
@@ -215,10 +241,16 @@ export class KeenWasmBridge {
 		for (const file of files) {
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			if (file.name.toLowerCase().endsWith('.zip')) {
-				const entries = unzipSync(bytes);
-				for (const [entryName, entryData] of Object.entries(entries)) {
-					if (entryName.endsWith('/') || entryData.byteLength === 0) continue;
-					writeSingleFile(entryName, entryData);
+				try {
+					const entries = unzipSync(bytes);
+					for (const [entryName, entryData] of Object.entries(entries)) {
+						if (entryName.endsWith('/') || entryData.byteLength === 0) continue;
+						writeSingleFile(entryName, entryData);
+					}
+				} catch (err) {
+					throw new Error(
+						`CORRUPT ZIP ARCHIVE (${file.name}): ${err instanceof Error ? err.message : String(err)}`
+					);
 				}
 			} else {
 				writeSingleFile(file.name, bytes);
@@ -229,9 +261,27 @@ export class KeenWasmBridge {
 			await this.persistStorage();
 		}
 
+		const detected = this.scanCachedEpisodes();
+		for (const ep of [1, 2, 3] as VorticonEpisode[]) {
+			if (detected[ep]) continue;
+			try {
+				const entries = FS.readdir(`/keen/games/keen${ep}`).map((e) => e.toLowerCase());
+				const hasExe = entries.includes(`keen${ep}.exe`);
+				const hasData = entries.some((e) => e.endsWith(`.ck${ep}`));
+				if (hasData && !hasExe) {
+					warnings.push(`EP${ep} INCOMPLETE: FOUND *.CK${ep} DATA BUT MISSING KEEN${ep}.EXE`);
+				} else if (hasExe && !hasData) {
+					warnings.push(`EP${ep} INCOMPLETE: FOUND KEEN${ep}.EXE BUT MISSING *.CK${ep} FILES`);
+				}
+			} catch {
+				// Ignore
+			}
+		}
+
 		return {
 			written,
-			detected: this.scanCachedEpisodes()
+			detected,
+			warnings
 		};
 	}
 

@@ -136,10 +136,12 @@
 		</div>
 
 		{#if statusMsg}
-			<div class="ega-text-green">&gt; {statusMsg}</div>
+			<div class="dos-status-ok">&gt; {statusMsg}</div>
 		{/if}
 		{#if errorMsg}
-			<div class="ega-text-red">&gt; ERROR: {errorMsg}</div>
+			<div class="dos-status-err" role="alert">
+				<strong>[DISK ERROR]</strong> {errorMsg}
+			</div>
 		{/if}
 	</div>
 </section>
@@ -215,5 +217,21 @@
 		display: flex;
 		gap: 8px;
 		flex-wrap: wrap;
+	}
+
+	.dos-status-ok {
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-lgreen);
+		color: var(--ega-lgreen);
+		padding: 6px 8px;
+		font-size: 12px;
+	}
+
+	.dos-status-err {
+		background-color: var(--ega-red);
+		border: 2px solid var(--ega-lred);
+		color: var(--ega-white);
+		padding: 6px 8px;
+		font-size: 12px;
 	}
 </style>

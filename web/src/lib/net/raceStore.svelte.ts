@@ -14,10 +14,23 @@ const DEFAULT_PARTYKIT_HOST =
 		? import.meta.env.VITE_PARTYKIT_HOST || `${window.location.hostname}:1999`
 		: 'localhost:1999';
 
+export type DosErrorSource = 'NET' | 'WASM' | 'VFS' | 'SYS';
+
+export interface DosErrorEntry {
+	id: number;
+	source: DosErrorSource;
+	code: string;
+	message: string;
+	fatal: boolean;
+	timestamp: string;
+	retry?: () => void;
+}
+
 export class RaceStore {
 	roomId = $state('');
 	connected = $state(false);
 	connectionError = $state<string | null>(null);
+	errors = $state<DosErrorEntry[]>([]);
 
 	selfId = $state(0);
 	hostId = $state(0);
@@ -38,6 +51,8 @@ export class RaceStore {
 	assetsLoaded = $state<DetectedEpisodes>({ 1: false, 2: false, 3: false });
 	localTelemetry = $state<TelemetrySnapshot | null>(null);
 
+	readonly activeFatalError = $derived(this.errors.find((e) => e.fatal) ?? null);
+	readonly nonFatalErrors = $derived(this.errors.filter((e) => !e.fatal));
 	readonly isHost = $derived(this.selfId !== 0 && this.selfId === this.hostId);
 	readonly selfPlayer = $derived(this.players.find((p) => p.playerId === this.selfId) ?? null);
 	readonly hasEpisodeAssets = $derived(this.assetsLoaded[this.episode]);
@@ -55,9 +70,44 @@ export class RaceStore {
 
 	readonly bridge = new KeenWasmBridge();
 
+	private nextErrorId = 1;
+	private lastCanvas: HTMLCanvasElement | null = null;
 	private socket: PartySocket | null = null;
 	private telemetryTimer: ReturnType<typeof setInterval> | null = null;
 	private clockRaf: number | null = null;
+
+	pushError(
+		source: DosErrorSource,
+		code: string,
+		message: string,
+		opts: { fatal?: boolean; retry?: () => void } = {}
+	) {
+		const now = new Date();
+		const timestamp = now.toTimeString().slice(0, 8);
+		const existing = this.errors.find((e) => e.source === source && e.message === message);
+		if (existing) return;
+
+		this.errors = [
+			{
+				id: this.nextErrorId++,
+				source,
+				code,
+				message,
+				fatal: Boolean(opts.fatal),
+				timestamp,
+				retry: opts.retry
+			},
+			...this.errors
+		].slice(0, 12);
+	}
+
+	dismissError(id: number) {
+		this.errors = this.errors.filter((e) => e.id !== id);
+	}
+
+	clearErrors() {
+		this.errors = [];
+	}
 
 	connect(roomId: string, initialEpisode?: VorticonEpisode) {
 		this.disconnect();
@@ -83,12 +133,23 @@ export class RaceStore {
 			});
 		});
 
-		this.socket.addEventListener('close', () => {
+		this.socket.addEventListener('close', (ev) => {
 			this.connected = false;
+			if (!ev.wasClean && ev.code !== 1000) {
+				this.pushError(
+					'NET',
+					`ERR_WS_${ev.code || 'DROP'}`,
+					`LINK LOST TO PARTYKIT HOST (${DEFAULT_PARTYKIT_HOST}) — RECONNECTING...`
+				);
+			}
 		});
 
 		this.socket.addEventListener('error', () => {
-			this.connectionError = `Unable to reach PartyKit server (${DEFAULT_PARTYKIT_HOST})`;
+			const msg = `UNABLE TO REACH PARTYKIT SERVER (${DEFAULT_PARTYKIT_HOST})`;
+			this.connectionError = msg;
+			this.pushError('NET', 'ERR_NET_UNREACH', msg, {
+				retry: () => this.connect(this.roomId, this.episode)
+			});
 		});
 
 		this.socket.addEventListener('message', (event) => {
@@ -115,20 +176,45 @@ export class RaceStore {
 	}
 
 	async initWasm(canvas: HTMLCanvasElement) {
-		const detected = await this.bridge.init(canvas);
-		this.assetsLoaded = detected;
-		this.wasmReady = true;
-		for (const p of this.players) {
-			if (p.playerId !== this.selfId) {
-				this.bridge.setGhostAppearance(p.playerId, p.color[0], p.color[1], p.color[2], p.alpha);
+		this.lastCanvas = canvas;
+		try {
+			const detected = await this.bridge.init(canvas, (source, message) => {
+				this.pushError(source, source === 'WASM' ? 'ERR_WASM_RT' : 'ERR_VFS_IO', message, {
+					fatal: message.startsWith('ABORT:')
+				});
+			});
+			this.assetsLoaded = detected;
+			this.wasmReady = true;
+			for (const p of this.players) {
+				if (p.playerId !== this.selfId) {
+					this.bridge.setGhostAppearance(p.playerId, p.color[0], p.color[1], p.color[2], p.alpha);
+				}
 			}
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			this.pushError('WASM', 'ERR_WASM_BOOT', `FAILED TO LOAD CGENIUS.WASM: ${msg}`, {
+				fatal: true,
+				retry: () => {
+					if (this.lastCanvas) void this.initWasm(this.lastCanvas);
+				}
+			});
+			throw err;
 		}
 	}
 
 	async ingestAssetFiles(files: File[], persist = true) {
-		const result = await this.bridge.ingestFiles(files, persist);
-		this.assetsLoaded = result.detected;
-		return result;
+		try {
+			const result = await this.bridge.ingestFiles(files, persist);
+			this.assetsLoaded = result.detected;
+			for (const warn of result.warnings) {
+				this.pushError('VFS', 'WARN_MISSING_FILE', warn);
+			}
+			return result;
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			this.pushError('VFS', 'ERR_DISK_READ', msg);
+			throw err;
+		}
 	}
 
 	async clearAssets() {
@@ -137,8 +223,16 @@ export class RaceStore {
 
 	launchEngine() {
 		if (!this.wasmReady || !this.hasEpisodeAssets) return;
-		this.bridge.startEngine(this.episode);
-		this.engineStarted = true;
+		try {
+			this.bridge.startEngine(this.episode);
+			this.engineStarted = true;
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			this.pushError('WASM', 'ERR_EXEC_FAIL', `FAILED TO EXECUTE KEEN${this.episode}.EXE: ${msg}`, {
+				fatal: true,
+				retry: () => this.launchEngine()
+			});
+		}
 	}
 
 	private send(msg: ClientMessage) {
@@ -321,6 +415,11 @@ export class RaceStore {
 							}
 						: p
 				);
+				break;
+			}
+
+			case 'error': {
+				this.pushError('NET', 'ERR_SERVER', msg.message);
 				break;
 			}
 		}

@@ -7,6 +7,7 @@
 	import RaceLobby from '#lib/components/RaceLobby.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
 	import SplitsHud from '#lib/components/SplitsHud.svelte';
+	import DosErrorModal from '#lib/components/DosErrorModal.svelte';
 
 	const store = new RaceStore();
 
@@ -17,6 +18,21 @@
 		const initialEp: VorticonEpisode | undefined =
 			epParam === 1 || epParam === 2 || epParam === 3 ? epParam : undefined;
 		store.connect(roomId, initialEp);
+
+		const onWinError = (ev: ErrorEvent) => {
+			store.pushError('SYS', 'ERR_UNCAUGHT', ev.message || 'UNHANDLED RUNTIME EXCEPTION');
+		};
+		const onRejection = (ev: PromiseRejectionEvent) => {
+			const reason = ev.reason instanceof Error ? ev.reason.message : String(ev.reason);
+			store.pushError('SYS', 'ERR_PROMISE', reason);
+		};
+
+		window.addEventListener('error', onWinError);
+		window.addEventListener('unhandledrejection', onRejection);
+		return () => {
+			window.removeEventListener('error', onWinError);
+			window.removeEventListener('unhandledrejection', onRejection);
+		};
 	});
 
 	onDestroy(() => {
@@ -31,6 +47,8 @@
 			<a href="/" class="exit-link">[ ESC: EXIT TO DOS ]</a>
 		</div>
 	</header>
+
+	<DosErrorModal {store} />
 
 	<div class="race-grid">
 		<div class="main-col">
