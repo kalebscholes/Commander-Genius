@@ -30,10 +30,11 @@
 	const completedMask = $derived(snap?.inGameplay ? snap.completedMask : 0);
 	const itemsMask = $derived(snap?.inGameplay ? snap.itemsMask : 0);
 
-	const joy = $derived((itemsMask & 1) !== 0);
-	const bat = $derived((itemsMask & 2) !== 0);
-	const vac = $derived((itemsMask & 4) !== 0);
-	const whs = $derived((itemsMask & 8) !== 0);
+	const pogo = $derived((itemsMask & (1 << 6)) !== 0);
+	const joy = $derived((itemsMask & (1 << 0)) !== 0);
+	const bat = $derived((itemsMask & (1 << 1)) !== 0);
+	const vac = $derived((itemsMask & (1 << 2)) !== 0);
+	const whs = $derived((itemsMask & (1 << 3)) !== 0);
 
 	const ep2Cities = $derived.by(() => {
 		let count = 0;
@@ -93,10 +94,11 @@
 			<div class="obj-row">
 				{#if store.episode === 1}
 					<span class="parts-row">
-						<span class:part-on={joy}>[JOY]</span>
-						<span class:part-on={bat}>[BAT]</span>
-						<span class:part-on={vac}>[VAC]</span>
-						<span class:part-on={whs}>[WHS]</span>
+						<span class="part-chip" class:part-on--pogo={pogo}>[POGO]</span>
+						<span class="part-chip" class:part-on={joy}>[JOY]</span>
+						<span class="part-chip" class:part-on={bat}>[BAT]</span>
+						<span class="part-chip" class:part-on={vac}>[VAC]</span>
+						<span class="part-chip" class:part-on={whs}>[WHS]</span>
 					</span>
 				{:else if store.episode === 2}
 					<span class="ega-text-yellow">CITIES SAVED: {ep2Cities}/8</span>
@@ -257,13 +259,30 @@
 
 	.parts-row {
 		display: inline-flex;
+		flex-wrap: wrap;
 		gap: 4px;
-		color: var(--ega-dgrey);
 		font-weight: 700;
 	}
 
-	.part-on {
-		color: var(--ega-lgreen);
+	.part-chip {
+		padding: 1px 4px;
+		color: var(--ega-dgrey);
+		background-color: #0b0b0b;
+		border: 1px solid #2e2e2e;
+		font-size: 10px;
+		letter-spacing: 0.03em;
+	}
+
+	.part-chip.part-on {
+		color: var(--ega-black);
+		background-color: var(--ega-lgreen);
+		border-color: var(--ega-white);
+	}
+
+	.part-chip.part-on--pogo {
+		color: var(--ega-black);
+		background-color: var(--ega-yellow);
+		border-color: var(--ega-white);
 	}
 
 	.no-hs-tag {

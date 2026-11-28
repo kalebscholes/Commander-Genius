@@ -285,10 +285,17 @@
 						</tr>
 
 						{#if isExpanded}
-							{@const joy = (p.itemsMask & 1) !== 0}
-							{@const bat = (p.itemsMask & 2) !== 0}
-							{@const vac = (p.itemsMask & 4) !== 0}
-							{@const whs = (p.itemsMask & 8) !== 0}
+							{@const effectiveItemsMask =
+								isSelf && !isDnf && store.localTelemetry?.inGameplay
+									? store.raceMode === 'level_by_level'
+										? p.itemsMask | store.localTelemetry.itemsMask
+										: store.localTelemetry.itemsMask
+									: p.itemsMask}
+							{@const pogo = (effectiveItemsMask & (1 << 6)) !== 0}
+							{@const joy = (effectiveItemsMask & (1 << 0)) !== 0}
+							{@const bat = (effectiveItemsMask & (1 << 1)) !== 0}
+							{@const vac = (effectiveItemsMask & (1 << 2)) !== 0}
+							{@const whs = (effectiveItemsMask & (1 << 3)) !== 0}
 							<tr class="details-row">
 								<td colspan="5">
 									<div class="details-box">
@@ -306,12 +313,13 @@
 										{#if !isForfeitDnf}
 											<div class="details-objectives">
 												{#if store.episode === 1}
-													<span class="obj-label">SHIP PARTS:</span>
+													<span class="obj-label">ITEMS:</span>
 													<span class="parts-row">
-														<span class:part-on={joy}>[JOY]</span>
-														<span class:part-on={bat}>[BAT]</span>
-														<span class:part-on={vac}>[VAC]</span>
-														<span class:part-on={whs}>[WHS]</span>
+														<span class="part-chip" class:part-on--pogo={pogo}>[POGO]</span>
+														<span class="part-chip" class:part-on={joy}>[JOY]</span>
+														<span class="part-chip" class:part-on={bat}>[BAT]</span>
+														<span class="part-chip" class:part-on={vac}>[VAC]</span>
+														<span class="part-chip" class:part-on={whs}>[WHS]</span>
 													</span>
 												{:else if store.episode === 2}
 													<span class="obj-label">OBJECTIVE:</span>
@@ -676,13 +684,30 @@
 
 	.parts-row {
 		display: inline-flex;
+		flex-wrap: wrap;
 		gap: 4px;
-		color: var(--ega-dgrey);
 		font-weight: 700;
 	}
 
-	.part-on {
-		color: var(--ega-lgreen);
+	.part-chip {
+		padding: 1px 4px;
+		color: var(--ega-dgrey);
+		background-color: #0b0b0b;
+		border: 1px solid #2e2e2e;
+		font-size: 10px;
+		letter-spacing: 0.03em;
+	}
+
+	.part-chip.part-on {
+		color: var(--ega-black);
+		background-color: var(--ega-lgreen);
+		border-color: var(--ega-white);
+	}
+
+	.part-chip.part-on--pogo {
+		color: var(--ega-black);
+		background-color: var(--ega-yellow);
+		border-color: var(--ega-white);
 	}
 
 	.details-empty {

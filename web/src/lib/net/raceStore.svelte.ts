@@ -1504,7 +1504,7 @@ export class RaceStore {
 						lastWorldX: null,
 						lastWorldY: null,
 						completedMask: 0,
-						itemsMask: 0,
+						itemsMask: msg.raceMode === 'level_by_level' ? p.itemsMask & 0x4f : 0,
 						score: 0,
 						lives: 3,
 						levelSplits: nextSplits,

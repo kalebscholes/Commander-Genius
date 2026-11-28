@@ -22,7 +22,7 @@ struct KeenTelemetry
     int32_t  sprite_frame;           // +4: Local Keen mSpriteIdx
     int32_t  direction;              // +5: -1 = LEFT, 1 = RIGHT, -2 = UP, 2 = DOWN
     uint32_t completed_levels_mask;  // +6: Bit k = mpLevelCompleted[k] (levels 1..16)
-    uint32_t items_mask;             // +7: Ep1: bit0=JOY, bit1=BAT, bit2=VAC, bit3=WHS; bit4=FINISHED; bit5=GAME_OVER
+    uint32_t items_mask;             // +7: Ep1: bit0=JOY, bit1=BAT, bit2=VAC, bit3=WHS; bit4=FINISHED; bit5=GAME_OVER; bit6=POGO
     int32_t  countdown_ms_remaining; // +8: >0 while movement is frozen for race countdown
     uint32_t in_gameplay;            // +9: 1 when inside CPlayGameVorticon, 0 otherwise
     uint32_t level_start_seq;        // +10: Increments when C++ enters a starting level/new game

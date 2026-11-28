@@ -106,6 +106,7 @@ export function parseSaveXmlMetadata(
 	if (parseBoolTag(invXml, 'HasBattery')) itemsMask |= 1 << 1;
 	if (parseBoolTag(invXml, 'HasVacuum')) itemsMask |= 1 << 2;
 	if (parseBoolTag(invXml, 'HasWiskey')) itemsMask |= 1 << 3;
+	if (parseBoolTag(invXml, 'HasPogo')) itemsMask |= 1 << 6;
 
 	let completedMask = 0;
 	const completeB64 = readTagText(xml, 'complete');

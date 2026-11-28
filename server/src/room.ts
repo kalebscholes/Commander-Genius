@@ -25,6 +25,9 @@ const EGA_GHOST_SWATCHES: RGBColor[] = [
   [255, 255, 255], // Bright White
 ];
 
+// Collectible Episode 1 inventory bits: bit0=JOY, bit1=BAT, bit2=VAC, bit3=WHS, bit6=POGO
+const PERSISTENT_ITEMS_MASK = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6);
+
 function clampByte(n: number, fallback: number): number {
   if (!Number.isFinite(n)) return fallback;
   return Math.max(0, Math.min(255, Math.round(n)));
@@ -371,7 +374,10 @@ export class RaceRoom {
           entry.player.lastWorldX = null;
           entry.player.lastWorldY = null;
           entry.player.completedMask = 0;
-          entry.player.itemsMask = 0;
+          entry.player.itemsMask =
+            this.raceMode === "level_by_level"
+              ? entry.player.itemsMask & PERSISTENT_ITEMS_MASK
+              : 0;
           entry.player.score = 0;
           entry.player.lives = 3;
           entry.player.finishedMs = null;
@@ -578,10 +584,14 @@ export class RaceRoom {
         }
 
         const gameOverJustNow = !wasGameOver && isGameOver && player.finishedMs === null;
+        const effectiveItemsMask =
+          this.raceMode === "level_by_level"
+            ? (player.itemsMask & PERSISTENT_ITEMS_MASK) | msg.itemsMask
+            : msg.itemsMask;
 
         if (gameOverJustNow) {
           player.completedMask = msg.completedMask;
-          player.itemsMask = msg.itemsMask | (1 << 5);
+          player.itemsMask = effectiveItemsMask | (1 << 5);
           player.score = safeScore;
           player.lives = 0;
           player.levelId = -1;
@@ -608,7 +618,7 @@ export class RaceRoom {
         } else if (
           player.levelId !== msg.levelId ||
           player.completedMask !== msg.completedMask ||
-          player.itemsMask !== msg.itemsMask ||
+          player.itemsMask !== effectiveItemsMask ||
           player.score !== safeScore ||
           player.lives !== safeLives ||
           splitsChanged ||
@@ -616,7 +626,7 @@ export class RaceRoom {
         ) {
           player.levelId = msg.levelId;
           player.completedMask = msg.completedMask;
-          player.itemsMask = msg.itemsMask;
+          player.itemsMask = effectiveItemsMask;
           player.score = safeScore;
           player.lives = safeLives;
 

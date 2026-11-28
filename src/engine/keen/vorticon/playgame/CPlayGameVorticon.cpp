@@ -446,6 +446,7 @@ void CPlayGameVorticon::_ponder(const float deltaT)
         if(p0.inventory.HasWiskey)   itemsMask |= (1u << 3);
         if(mpFinale != nullptr)      itemsMask |= (1u << 4);
         if(m_gameover)               itemsMask |= (1u << 5);
+        if(p0.inventory.HasPogo)     itemsMask |= (1u << 6);
 
         int dir = p0.pShowDir.x;
         if(localLevelId == 0 && (p0.pShowDir.y == UP || p0.pShowDir.y == DOWN))
