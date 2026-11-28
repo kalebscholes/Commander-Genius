@@ -175,6 +175,10 @@ bool CPlayGameVorticon::init()
 
     gSaveGameController.setLevel(m_Level);
     mMap->setLevel(m_Level);
+    if(mMap && mMap->m_worldmap)
+    {
+        WebBridge::captureWorldMap(m_Episode, mMap);
+    }
 
     //// If those worked fine, continue the initialization
     // draw level map

@@ -8,6 +8,7 @@
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
 	import RaceLobby from '#lib/components/RaceLobby.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
+	import OverworldMap from '#lib/components/OverworldMap.svelte';
 	import SplitsHud from '#lib/components/SplitsHud.svelte';
 	import Scoreboard from '#lib/components/Scoreboard.svelte';
 	import DosErrorModal from '#lib/components/DosErrorModal.svelte';
@@ -82,6 +83,7 @@
 				<AssetDropzone {store} selectedEpisode={store.episode} />
 			{/if}
 			<GameCanvas {store} onOpenConfig={() => (configOpen = true)} />
+			<OverworldMap {store} />
 		</div>
 
 		<div class="side-col">

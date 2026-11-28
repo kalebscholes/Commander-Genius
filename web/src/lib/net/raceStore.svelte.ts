@@ -9,10 +9,20 @@ import type {
 	ServerMessage,
 	VorticonEpisode
 } from './protocol';
-import { KeenWasmBridge, type SaveSlotInfo, type TelemetrySnapshot } from '../wasm/keenBridge';
+import {
+	KeenWasmBridge,
+	type SaveSlotInfo,
+	type TelemetrySnapshot,
+	type WorldMapData
+} from '../wasm/keenBridge';
 import { assetVault } from '../assets/assetVault.svelte';
 import { highScoresStore } from '../scores/highScores.svelte';
-import { countCompletedLevels, rgbToHex } from '../theme/ega';
+import {
+	countCompletedLevels,
+	generateRandomCallsign,
+	pickRandomSwatch,
+	rgbToHex
+} from '../theme/ega';
 import {
 	PRESET_CODE_MAP,
 	detectBrowserOS,
@@ -56,6 +66,7 @@ export interface GhostOverlayMarker {
 	dirX: number;
 	dirY: number;
 	distTiles: number;
+	levelId: number;
 }
 
 export class RaceStore {
@@ -79,8 +90,8 @@ export class RaceStore {
 	pauseStartedAtMs = $state<number | null>(null);
 
 	players = $state<PlayerSnapshot[]>([]);
-	localName = $state('KEEN_RACER');
-	localColor = $state<RGBColor>([85, 255, 255]);
+	localName = $state(generateRandomCallsign());
+	localColor = $state<RGBColor>(pickRandomSwatch().rgb);
 	localAlpha = $state(165);
 
 	wasmReady = $state(false);
@@ -88,6 +99,8 @@ export class RaceStore {
 	localTelemetry = $state<TelemetrySnapshot | null>(null);
 	ghostMarkers = $state<GhostOverlayMarker[]>([]);
 	showGhostLabels = $state(true);
+	worldMap = $state<WorldMapData | null>(null);
+	peerWorldPos = $state<Record<number, { levelId: number; x: number; y: number }>>({});
 
 	browserOS = $state<BrowserOS>('windows');
 	controlMode = $state<StoredControlMode>('classic');
@@ -214,6 +227,8 @@ export class RaceStore {
 	private lastScoreboardSeq = 0;
 	private lastControlsSeq = 0;
 	private lastSaveLoadSeq = 0;
+	private lastWorldMapSeq = 0;
+	private hasCustomProfile = false;
 	private socket: RaceSocket | null = null;
 	private telemetryTimer: ReturnType<typeof setInterval> | null = null;
 	private clockRaf: number | null = null;
@@ -326,7 +341,7 @@ export class RaceStore {
 				this.send({
 					type: 'join',
 					name: this.localName,
-					color: this.localColor,
+					color: this.hasCustomProfile ? this.localColor : undefined,
 					alpha: this.localAlpha
 				});
 			},
@@ -370,6 +385,7 @@ export class RaceStore {
 		}
 		this.connected = false;
 		this.ghostMarkers = [];
+		this.peerWorldPos = {};
 	}
 
 	toggleGhostLabels() {
@@ -513,10 +529,17 @@ export class RaceStore {
 	}
 
 	updateProfile(name: string, color: RGBColor, alpha: number) {
+		this.hasCustomProfile = true;
 		this.localName = name;
 		this.localColor = color;
 		this.localAlpha = alpha;
 		this.send({ type: 'update_profile', name, color, alpha });
+	}
+
+	randomizeProfile() {
+		const nextName = generateRandomCallsign();
+		const nextColor = pickRandomSwatch().rgb;
+		this.updateProfile(nextName, nextColor, this.localAlpha);
 	}
 
 	setEpisode(ep: VorticonEpisode) {
@@ -623,11 +646,20 @@ export class RaceStore {
 					this.localColor = me.color;
 					this.localAlpha = me.alpha;
 				}
+				const initialPeerPos: Record<number, { levelId: number; x: number; y: number }> = {};
 				for (const p of msg.players) {
 					if (p.playerId !== msg.selfId) {
 						this.bridge.setGhostAppearance(p.playerId, p.color[0], p.color[1], p.color[2], p.alpha);
+						if (p.lastWorldX !== null && p.lastWorldY !== null) {
+							initialPeerPos[p.playerId] = {
+								levelId: p.levelId,
+								x: p.lastWorldX,
+								y: p.lastWorldY
+							};
+						}
 					}
 				}
+				this.peerWorldPos = initialPeerPos;
 				break;
 			}
 
@@ -647,6 +679,16 @@ export class RaceStore {
 						msg.player.color[2],
 						msg.player.alpha
 					);
+					if (msg.player.lastWorldX !== null && msg.player.lastWorldY !== null) {
+						this.peerWorldPos = {
+							...this.peerWorldPos,
+							[msg.player.playerId]: {
+								levelId: msg.player.levelId,
+								x: msg.player.lastWorldX,
+								y: msg.player.lastWorldY
+							}
+						};
+					}
 				}
 				break;
 			}
@@ -674,15 +716,23 @@ export class RaceStore {
 				this.hostId = msg.hostId;
 				this.players = this.players.filter((p) => p.playerId !== msg.playerId);
 				this.bridge.removeRemoteGhost(msg.playerId);
+				if (this.peerWorldPos[msg.playerId]) {
+					const next = { ...this.peerWorldPos };
+					delete next[msg.playerId];
+					this.peerWorldPos = next;
+				}
 				break;
 			}
 
 			case 'episode_changed': {
 				this.episode = msg.episode;
+				this.peerWorldPos = {};
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
 					levelId: -1,
+					lastWorldX: null,
+					lastWorldY: null,
 					completedMask: 0,
 					itemsMask: 0,
 					score: 0,
@@ -699,10 +749,13 @@ export class RaceStore {
 			case 'difficulty_changed': {
 				this.difficulty = msg.difficulty;
 				this.bridge.setGameDifficulty(msg.difficulty);
+				this.peerWorldPos = {};
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
 					levelId: -1,
+					lastWorldX: null,
+					lastWorldY: null,
 					completedMask: 0,
 					itemsMask: 0,
 					score: 0,
@@ -716,10 +769,13 @@ export class RaceStore {
 			case 'race_mode_changed': {
 				this.raceMode = msg.raceMode;
 				this.startLevel = msg.startLevel;
+				this.peerWorldPos = {};
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
 					levelId: -1,
+					lastWorldX: null,
+					lastWorldY: null,
 					completedMask: 0,
 					itemsMask: 0,
 					score: 0,
@@ -744,6 +800,7 @@ export class RaceStore {
 				this.raceStartAt = msg.raceStartAt;
 				this.resetPauseClock();
 				this.status = 'countdown';
+				this.peerWorldPos = {};
 				this.players = this.players.map((p) => {
 					let nextSplits = {};
 					if (msg.raceMode === 'level_by_level') {
@@ -755,6 +812,8 @@ export class RaceStore {
 						...p,
 						ready: false,
 						levelId: msg.startLevel,
+						lastWorldX: null,
+						lastWorldY: null,
 						completedMask: 0,
 						itemsMask: 0,
 						score: 0,
@@ -782,6 +841,8 @@ export class RaceStore {
 					...p,
 					ready: false,
 					levelId: -1,
+					lastWorldX: null,
+					lastWorldY: null,
 					completedMask: 0,
 					itemsMask: 0,
 					score: 0,
@@ -792,6 +853,7 @@ export class RaceStore {
 				this.bridge.resetRaceToLobby();
 				this.bridge.clearAllGhosts();
 				this.ghostMarkers = [];
+				this.peerWorldPos = {};
 				if (this.localTelemetry) {
 					this.localTelemetry = {
 						...this.localTelemetry,
@@ -809,6 +871,14 @@ export class RaceStore {
 
 			case 'peer_telemetry': {
 				if (msg.playerId === this.selfId) return;
+				this.peerWorldPos = {
+					...this.peerWorldPos,
+					[msg.playerId]: {
+						levelId: msg.levelId,
+						x: msg.x,
+						y: msg.y
+					}
+				};
 				this.bridge.updateRemoteGhost(
 					msg.playerId,
 					msg.levelId,
@@ -887,6 +957,16 @@ export class RaceStore {
 		// 25 Hz (40ms) telemetry poll & broadcast
 		this.telemetryTimer = setInterval(() => {
 			if (!this.engineStarted) return;
+
+			const wmSeq = this.bridge.readWorldMapSeq();
+			if (wmSeq !== this.lastWorldMapSeq) {
+				this.lastWorldMapSeq = wmSeq;
+				const wm = this.bridge.readWorldMapSnapshot();
+				if (wm) {
+					this.worldMap = wm;
+				}
+			}
+
 			const snap = this.bridge.readTelemetry();
 			if (!snap) return;
 			this.localTelemetry = snap;
@@ -991,7 +1071,8 @@ export class RaceStore {
 							onScreen: raw.onScreen,
 							dirX: raw.dirX,
 							dirY: raw.dirY,
-							distTiles: raw.distTiles
+							distTiles: raw.distTiles,
+							levelId: raw.levelId
 						});
 					}
 					this.ghostMarkers = nextMarkers;

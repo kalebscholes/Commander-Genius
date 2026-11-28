@@ -38,6 +38,8 @@ struct KeenTelemetry
 };
 
 constexpr int MAX_PROJECTED_GHOSTS = 16;
+constexpr int MAX_WM_DIM = 128;
+constexpr int MAX_WM_GRID_SIZE = MAX_WM_DIM * MAX_WM_DIM;
 
 /**
  * Projected screen-space marker for a remote ghost in the current stage/map.
@@ -55,12 +57,31 @@ struct ProjectedGhostMarker
     int32_t level_id;    // +7: Level ID (0 = Overworld Map, 1..16 = Stage)
 };
 
+struct WorldMapStagePos
+{
+    int32_t valid;   // +0: 1 if entrance exists on world map
+    float   tile_x;  // +1: Center tile X
+    float   tile_y;  // +2: Center tile Y
+};
+
+struct WorldMapSnapshot
+{
+    int32_t          episode;    // +0: 1..3 (0 if not loaded)
+    int32_t          width;      // +1: Map width in tiles (<= MAX_WM_DIM)
+    int32_t          height;     // +2: Map height in tiles (<= MAX_WM_DIM)
+    uint32_t         seq;        // +3: Increments each time the map snapshot updates
+    WorldMapStagePos stages[17]; // +4..+54: Stage 1..16 centers (3 words each)
+    WorldMapStagePos ship;       // +55..+57: Ship / main landmark center
+};
+
 extern "C" {
 
 // State Export (C++ -> JS)
 CG_WEB_EXPORT const KeenTelemetry*        get_keen_telemetry_ptr();
 CG_WEB_EXPORT const ProjectedGhostMarker* get_projected_ghosts_ptr();
 CG_WEB_EXPORT int32_t                     get_projected_ghost_count();
+CG_WEB_EXPORT const WorldMapSnapshot*     get_world_map_snapshot_ptr();
+CG_WEB_EXPORT const uint8_t*              get_world_map_grid_ptr();
 CG_WEB_EXPORT int32_t  get_keen_level_id();
 CG_WEB_EXPORT int32_t  get_keen_x_pos();
 CG_WEB_EXPORT int32_t  get_keen_y_pos();

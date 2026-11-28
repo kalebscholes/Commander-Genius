@@ -3,9 +3,10 @@
 
 	interface Props {
 		markers: GhostOverlayMarker[];
+		localLevelId?: number;
 	}
 
-	let { markers }: Props = $props();
+	let { markers, localLevelId = -1 }: Props = $props();
 
 	function arrowAngleDeg(dirX: number, dirY: number): number {
 		return Math.round((Math.atan2(dirY, dirX) * 180) / Math.PI);
@@ -15,6 +16,7 @@
 {#if markers.length > 0}
 	<div class="ghost-overlay" aria-hidden="true">
 		{#each markers as m (m.playerId)}
+			{@const inStageOnWorldMap = localLevelId === 0 && m.levelId >= 1 && m.levelId <= 16}
 			{#if m.onScreen}
 				<div
 					class="ghost-tag ghost-tag--onscreen"
@@ -45,6 +47,9 @@
 							<rect x="8" y="4" width="1" height="1" fill="#FFFFFF" />
 						</svg>
 						<span class="ghost-name">{m.name}</span>
+						{#if inStageOnWorldMap}
+							<span class="ghost-stage">S{String(m.levelId).padStart(2, '0')}</span>
+						{/if}
 					</div>
 					<div class="ghost-caret"></div>
 				</div>
@@ -85,6 +90,9 @@
 							<rect x="8" y="4" width="1" height="1" fill="#FFFFFF" />
 						</svg>
 						<span class="ghost-name">{m.name}</span>
+						{#if inStageOnWorldMap}
+							<span class="ghost-stage">S{String(m.levelId).padStart(2, '0')}</span>
+						{/if}
 						<span class="ghost-dist">{m.distTiles}T</span>
 					</div>
 				</div>
@@ -156,6 +164,14 @@
 	.ghost-name {
 		color: var(--ghost-color);
 		text-shadow: 1px 1px 0 #000000;
+	}
+
+	.ghost-stage {
+		padding: 0 3px;
+		background-color: var(--ega-yellow);
+		color: var(--ega-black);
+		font-size: 9px;
+		font-weight: 700;
 	}
 
 	.ghost-dist {

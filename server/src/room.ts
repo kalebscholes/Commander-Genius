@@ -59,12 +59,32 @@ function sanitizeColor(color: RGBColor | undefined, fallback: RGBColor): RGBColo
   ];
 }
 
-function sanitizeName(raw: string | undefined, playerId: number): string {
+const RANDOM_PREFIXES = [
+  "MARS", "YORP", "GARG", "POGO", "VORT", "KEEN", "RAY", "TANK",
+  "ION", "STAR", "NEON", "FOOB", "MEEP", "ZAP", "MEGA", "ASTRO",
+];
+
+const RANDOM_SUFFIXES = [
+  "ACE", "DASH", "JET", "KID", "PRO", "RUN", "BOT", "FOX",
+  "REX", "MAX", "ZERO", "NOVA", "BOLT", "FLUX", "VEX", "KIX",
+];
+
+function generateRandomCallsign(): string {
+  const pre = RANDOM_PREFIXES[Math.floor(Math.random() * RANDOM_PREFIXES.length)];
+  const suf = RANDOM_SUFFIXES[Math.floor(Math.random() * RANDOM_SUFFIXES.length)];
+  return `${pre}_${suf}`.slice(0, 14);
+}
+
+function colorsEqual(a: RGBColor, b: RGBColor): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
+function sanitizeName(raw: string | undefined, fallbackName: string): string {
   const cleaned = (raw ?? "")
     .replace(/[^\x20-\x7E]/g, "")
     .trim()
     .slice(0, 14);
-  return cleaned || `KEEN_${playerId}`;
+  return cleaned || fallbackName;
 }
 
 interface PeerEntry {
@@ -125,10 +145,22 @@ export class RaceRoom {
     return Array.from(this.peers.values(), (p) => p.player);
   }
 
+  private pickDistinctRandomColor(): RGBColor {
+    const used = Array.from(this.peers.values(), (p) => p.player.color);
+    const available = EGA_GHOST_SWATCHES.filter(
+      (swatch) => !used.some((c) => colorsEqual(c, swatch))
+    );
+    const pool = available.length > 0 ? available : EGA_GHOST_SWATCHES;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    return [picked[0], picked[1], picked[2]];
+  }
+
   private clearAllPeerRunState() {
     for (const entry of this.peers.values()) {
       entry.player.ready = false;
       entry.player.levelId = -1;
+      entry.player.lastWorldX = null;
+      entry.player.lastWorldY = null;
       entry.player.completedMask = 0;
       entry.player.itemsMask = 0;
       entry.player.score = 0;
@@ -148,16 +180,19 @@ export class RaceRoom {
   addPeer(socket: WebSocket): string {
     const connId = randomUUID();
     const playerId = this.nextPlayerId++;
-    const defaultColor = EGA_GHOST_SWATCHES[(playerId - 1) % EGA_GHOST_SWATCHES.length];
+    const defaultColor = this.pickDistinctRandomColor();
+    const defaultName = generateRandomCallsign();
 
     const player: PlayerSnapshot = {
       playerId,
       connId,
-      name: `KEEN_${playerId}`,
+      name: defaultName,
       color: defaultColor,
       alpha: 165,
       ready: false,
       levelId: -1,
+      lastWorldX: null,
+      lastWorldY: null,
       completedMask: 0,
       itemsMask: 0,
       score: 0,
@@ -223,7 +258,7 @@ export class RaceRoom {
 
     switch (msg.type) {
       case "join": {
-        player.name = sanitizeName(msg.name, player.playerId);
+        player.name = sanitizeName(msg.name, player.name);
         if (msg.color) {
           player.color = sanitizeColor(msg.color, player.color);
         }
@@ -236,7 +271,7 @@ export class RaceRoom {
 
       case "update_profile": {
         if (typeof msg.name === "string") {
-          player.name = sanitizeName(msg.name, player.playerId);
+          player.name = sanitizeName(msg.name, player.name);
         }
         if (msg.color) {
           player.color = sanitizeColor(msg.color, player.color);
@@ -329,6 +364,8 @@ export class RaceRoom {
         for (const entry of this.peers.values()) {
           entry.player.ready = false;
           entry.player.levelId = this.startLevel;
+          entry.player.lastWorldX = null;
+          entry.player.lastWorldY = null;
           entry.player.completedMask = 0;
           entry.player.itemsMask = 0;
           entry.player.score = 0;
@@ -397,6 +434,11 @@ export class RaceRoom {
             peer.isPaused = false;
             peer.pauseStartedAt = null;
           }
+        }
+
+        if (msg.levelId === 0 && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
+          player.lastWorldX = Math.round(msg.x);
+          player.lastWorldY = Math.round(msg.y);
         }
 
         this.broadcast(

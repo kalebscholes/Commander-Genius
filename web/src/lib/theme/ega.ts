@@ -17,6 +17,26 @@ export const EGA_SWATCHES: EgaSwatch[] = [
 	{ name: 'WHITE', rgb: [255, 255, 255], hex: '#FFFFFF' }
 ];
 
+const RANDOM_CALLSIGN_PREFIXES = [
+	'MARS', 'YORP', 'GARG', 'POGO', 'VORT', 'KEEN', 'RAY', 'TANK',
+	'ION', 'STAR', 'NEON', 'FOOB', 'MEEP', 'ZAP', 'MEGA', 'ASTRO'
+];
+
+const RANDOM_CALLSIGN_SUFFIXES = [
+	'ACE', 'DASH', 'JET', 'KID', 'PRO', 'RUN', 'BOT', 'FOX',
+	'REX', 'MAX', 'ZERO', 'NOVA', 'BOLT', 'FLUX', 'VEX', 'KIX'
+];
+
+export function generateRandomCallsign(): string {
+	const pre = RANDOM_CALLSIGN_PREFIXES[Math.floor(Math.random() * RANDOM_CALLSIGN_PREFIXES.length)];
+	const suf = RANDOM_CALLSIGN_SUFFIXES[Math.floor(Math.random() * RANDOM_CALLSIGN_SUFFIXES.length)];
+	return `${pre}_${suf}`.slice(0, 14);
+}
+
+export function pickRandomSwatch(): EgaSwatch {
+	return EGA_SWATCHES[Math.floor(Math.random() * EGA_SWATCHES.length)];
+}
+
 export const DIFFICULTY_LEVELS: GameDifficulty[] = [1, 2, 3, 4, 5, 6];
 
 export const DIFFICULTY_META: Record<

@@ -299,6 +299,7 @@ void VorticonEngine::switchToPassiveMode()
     // Now look if there are any old savegames that need to be converted
     gSaveGameController.setGameDirectory(mDataPath);
     gSaveGameController.setEpisode(mEp);
+    WebBridge::loadWorldMapSnapshot(mEp, mDataPath);
 
     mpScene.reset( new vorticon::CPassiveVort() );
 

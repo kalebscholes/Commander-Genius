@@ -63,6 +63,22 @@ export interface ProjectedGhostMarker {
 	levelId: number;
 }
 
+export interface WorldMapStageCoord {
+	level: number;
+	tileX: number;
+	tileY: number;
+}
+
+export interface WorldMapData {
+	episode: VorticonEpisode;
+	width: number;
+	height: number;
+	seq: number;
+	grid: Uint8Array;
+	stages: Record<number, WorldMapStageCoord>;
+	ship: { tileX: number; tileY: number } | null;
+}
+
 interface CGeniusModule {
 	canvas?: HTMLCanvasElement;
 	FS: EmscriptenFS;
@@ -88,6 +104,8 @@ export class KeenWasmBridge {
 	private mod: CGeniusModule | null = null;
 	private telemetryPtr = 0;
 	private projectedGhostsPtr = 0;
+	private worldMapSnapshotPtr = 0;
+	private worldMapGridPtr = 0;
 	private cachedHeapBuffer: ArrayBufferLike | null = null;
 	private cachedHeapF32: Float32Array | null = null;
 	private started = false;
@@ -166,6 +184,8 @@ export class KeenWasmBridge {
 	private bindExports(mod: CGeniusModule) {
 		this.telemetryPtr = Number(mod.ccall('get_keen_telemetry_ptr', 'number', [], []));
 		this.projectedGhostsPtr = Number(mod.ccall('get_projected_ghosts_ptr', 'number', [], []));
+		this.worldMapSnapshotPtr = Number(mod.ccall('get_world_map_snapshot_ptr', 'number', [], []));
+		this.worldMapGridPtr = Number(mod.ccall('get_world_map_grid_ptr', 'number', [], []));
 		this.fnGetProjectedGhostCount = mod.cwrap(
 			'get_projected_ghost_count',
 			'number',
@@ -520,6 +540,64 @@ export class KeenWasmBridge {
 			});
 		}
 		return markers;
+	}
+
+	readWorldMapSeq(): number {
+		if (!this.mod || !this.worldMapSnapshotPtr) return 0;
+		const base = this.worldMapSnapshotPtr >> 2;
+		return this.mod.HEAPU32[base + 3];
+	}
+
+	readWorldMapSnapshot(): WorldMapData | null {
+		if (!this.mod || !this.worldMapSnapshotPtr || !this.worldMapGridPtr) {
+			return null;
+		}
+		const f32 = this.getHeapF32();
+		if (!f32) return null;
+
+		const base = this.worldMapSnapshotPtr >> 2;
+		const i32 = this.mod.HEAP32;
+		const u32 = this.mod.HEAPU32;
+		const episode = i32[base + 0];
+		const width = i32[base + 1];
+		const height = i32[base + 2];
+		const seq = u32[base + 3];
+
+		if ((episode !== 1 && episode !== 2 && episode !== 3) || width <= 0 || height <= 0) {
+			return null;
+		}
+
+		const stages: Record<number, WorldMapStageCoord> = {};
+		for (let lvl = 1; lvl <= 16; lvl++) {
+			const off = base + 4 + lvl * 3;
+			if (i32[off + 0] !== 0) {
+				stages[lvl] = {
+					level: lvl,
+					tileX: f32[off + 1],
+					tileY: f32[off + 2]
+				};
+			}
+		}
+
+		const shipOff = base + 4 + 17 * 3;
+		const ship =
+			i32[shipOff + 0] !== 0
+				? { tileX: f32[shipOff + 1], tileY: f32[shipOff + 2] }
+				: null;
+
+		const cellCount = width * height;
+		const heapU8 = new Uint8Array(this.mod.HEAP32.buffer);
+		const grid = heapU8.slice(this.worldMapGridPtr, this.worldMapGridPtr + cellCount);
+
+		return {
+			episode: episode as VorticonEpisode,
+			width,
+			height,
+			seq,
+			grid,
+			stages,
+			ship
+		};
 	}
 
 	async setControlPreset(presetCode: number, applyNow: boolean): Promise<void> {

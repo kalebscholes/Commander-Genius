@@ -111,9 +111,19 @@
 				/>
 			</label>
 
-			<button type="button" class="dos-btn" onclick={copyInviteLink}>
-				{copied ? '[ COPIED URL! ]' : '[ COPY INVITE ]'}
-			</button>
+			<div class="profile-btns">
+				<button
+					type="button"
+					class="dos-btn"
+					title="Randomize callsign and ghost color"
+					onclick={() => store.randomizeProfile()}
+				>
+					[ RND ]
+				</button>
+				<button type="button" class="dos-btn" onclick={copyInviteLink}>
+					{copied ? '[ COPIED URL! ]' : '[ COPY INVITE ]'}
+				</button>
+			</div>
 		</div>
 
 		<!-- Ghost Tint Picker -->
@@ -336,6 +346,11 @@
 		align-items: flex-end;
 		justify-content: space-between;
 		gap: 10px;
+	}
+
+	.profile-btns {
+		display: inline-flex;
+		gap: 6px;
 	}
 
 	.field {

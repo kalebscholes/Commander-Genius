@@ -37,6 +37,8 @@ export interface PlayerSnapshot {
 	alpha: number;
 	ready: boolean;
 	levelId: number;
+	lastWorldX: number | null;
+	lastWorldY: number | null;
 	completedMask: number;
 	itemsMask: number;
 	score: number;

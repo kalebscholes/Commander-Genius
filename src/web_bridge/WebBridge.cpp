@@ -4,14 +4,20 @@
 #include "engine/core/CBehaviorEngine.h"
 #include "engine/core/CMap.h"
 #include "fileio/CSaveGameController.h"
+#include "fileio/ResourceMgmt.h"
+#include "fileio/compression/CRLE.h"
 #include "graphics/GsGraphics.h"
 #include "graphics/GsSprite.h"
 #include <base/CInput.h>
+#include <base/interface/FindFile.h>
 #include <base/video/CVideoDriver.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -84,6 +90,9 @@ namespace
     std::unordered_map<int, GhostAppearance> g_appearances;
     ProjectedGhostMarker g_projected_ghosts[MAX_PROJECTED_GHOSTS] = {};
     int32_t g_projected_ghost_count = 0;
+
+    WorldMapSnapshot g_wm_snapshot = {};
+    uint8_t g_wm_grid[MAX_WM_GRID_SIZE] = {};
 
     bool g_pending_race_start = false;
     uint32_t g_pending_rng_seed = 0;
@@ -216,6 +225,16 @@ CG_WEB_EXPORT const ProjectedGhostMarker* get_projected_ghosts_ptr()
 CG_WEB_EXPORT int32_t get_projected_ghost_count()
 {
     return g_projected_ghost_count;
+}
+
+CG_WEB_EXPORT const WorldMapSnapshot* get_world_map_snapshot_ptr()
+{
+    return &g_wm_snapshot;
+}
+
+CG_WEB_EXPORT const uint8_t* get_world_map_grid_ptr()
+{
+    return g_wm_grid;
 }
 
 CG_WEB_EXPORT int32_t get_keen_level_id()
@@ -496,6 +515,171 @@ void clearProjectedGhosts()
     g_projected_ghost_count = 0;
 }
 
+namespace
+{
+    void buildWorldMapFromPlanes(int episode,
+                                 int w,
+                                 int h,
+                                 const std::function<uint16_t(int, int)> &getVisualTile,
+                                 const std::function<uint16_t(int, int)> &getInfoTile)
+    {
+        if (w <= 0 || h <= 0)
+            return;
+
+        const int clampedW = std::min(w, MAX_WM_DIM);
+        const int clampedH = std::min(h, MAX_WM_DIM);
+
+        WorldMapSnapshot next = {};
+        next.episode = episode;
+        next.width = clampedW;
+        next.height = clampedH;
+        next.seq = g_wm_snapshot.seq + 1;
+
+        std::memset(g_wm_grid, 0, sizeof(g_wm_grid));
+
+        float stageSumX[17] = {};
+        float stageSumY[17] = {};
+        int stageCounts[17] = {};
+        float shipSumX = 0.0f;
+        float shipSumY = 0.0f;
+        int shipCount = 0;
+
+        const auto &tileProps = gBehaviorEngine.getTileProperties();
+
+        for (int ty = 0; ty < clampedH; ++ty)
+        {
+            for (int tx = 0; tx < clampedW; ++tx)
+            {
+                const uint16_t vis = getVisualTile(tx, ty);
+                const uint16_t info = getInfoTile(tx, ty);
+                uint8_t cell = 0;
+
+                if (info >= 1 && info <= 16)
+                {
+                    cell = static_cast<uint8_t>(100 + info);
+                    stageSumX[info] += static_cast<float>(tx);
+                    stageSumY[info] += static_cast<float>(ty);
+                    stageCounts[info]++;
+                }
+                else if (info == 20)
+                {
+                    cell = 2; // Ship / Rocket landmark
+                    shipSumX += static_cast<float>(tx);
+                    shipSumY += static_cast<float>(ty);
+                    shipCount++;
+                }
+                else if (info > 20 && info < 255)
+                {
+                    cell = 3; // Teleporter / special landmark
+                }
+                else
+                {
+                    bool blocked = false;
+                    if (vis < tileProps.size())
+                    {
+                        const auto &tp = tileProps[vis];
+                        blocked = (tp.bup != 0 || tp.bdown != 0 || tp.bleft != 0 || tp.bright != 0);
+                    }
+                    cell = blocked ? 0 : 1;
+                }
+
+                g_wm_grid[ty * clampedW + tx] = cell;
+            }
+        }
+
+        for (int lvl = 1; lvl <= 16; ++lvl)
+        {
+            if (stageCounts[lvl] > 0)
+            {
+                next.stages[lvl].valid = 1;
+                next.stages[lvl].tile_x = stageSumX[lvl] / static_cast<float>(stageCounts[lvl]);
+                next.stages[lvl].tile_y = stageSumY[lvl] / static_cast<float>(stageCounts[lvl]);
+            }
+        }
+
+        if (shipCount > 0)
+        {
+            next.ship.valid = 1;
+            next.ship.tile_x = shipSumX / static_cast<float>(shipCount);
+            next.ship.tile_y = shipSumY / static_cast<float>(shipCount);
+        }
+
+        g_wm_snapshot = next;
+    }
+} // namespace
+
+void loadWorldMapSnapshot(int episode, const std::string &dataPath)
+{
+    if (episode < 1 || episode > 3)
+        return;
+
+    const std::string levelname = "level80.ck" + std::to_string(episode);
+    std::ifstream mapFile;
+    const std::string resPath = getResourceFilename(levelname, dataPath, true, false);
+    if (!OpenGameFileR(mapFile, resPath, std::ios::binary))
+        return;
+
+    mapFile.seekg(0, std::ios::beg);
+    std::vector<Uint8> compdata;
+    while (!mapFile.eof())
+    {
+        const int ch = mapFile.get();
+        if (ch == EOF)
+            break;
+        compdata.push_back(static_cast<Uint8>(ch));
+    }
+    mapFile.close();
+
+    if (compdata.size() < 16)
+        return;
+
+    std::vector<Uint16> planeitems;
+    CRLE rle;
+    rle.expandSwapped(planeitems, compdata, 0xFEFE);
+
+    if (planeitems.size() < 18)
+        return;
+
+    const int w = static_cast<int>(planeitems[1]);
+    const int h = static_cast<int>(planeitems[2]);
+    const unsigned int planesize = static_cast<unsigned int>(planeitems[8]) / 2u;
+    if (w <= 0 || h <= 0 || planesize == 0)
+        return;
+
+    const size_t p0Offset = 17u;
+    const size_t p1Offset = 17u + planesize;
+
+    buildWorldMapFromPlanes(
+        episode,
+        w,
+        h,
+        [&](int tx, int ty) -> uint16_t {
+            const size_t idx = p0Offset + static_cast<size_t>(ty) * static_cast<size_t>(w) + static_cast<size_t>(tx);
+            return (idx < planeitems.size()) ? planeitems[idx] : 0u;
+        },
+        [&](int tx, int ty) -> uint16_t {
+            const size_t idx = p1Offset + static_cast<size_t>(ty) * static_cast<size_t>(w) + static_cast<size_t>(tx);
+            return (idx < planeitems.size()) ? planeitems[idx] : 0u;
+        });
+}
+
+void captureWorldMap(int episode, const std::shared_ptr<CMap> &map)
+{
+    if (!map || !map->m_worldmap || map->m_width == 0 || map->m_height == 0)
+        return;
+
+    buildWorldMapFromPlanes(
+        episode,
+        static_cast<int>(map->m_width),
+        static_cast<int>(map->m_height),
+        [&](int tx, int ty) -> uint16_t {
+            return map->at(tx, ty);
+        },
+        [&](int tx, int ty) -> uint16_t {
+            return map->getObjectat(static_cast<Uint16>(tx), static_cast<Uint16>(ty));
+        });
+}
+
 void tickCountdown(float delta_ms)
 {
     if (g_telemetry.countdown_ms_remaining > 0)
@@ -560,61 +744,88 @@ void drawGhosts(const std::shared_ptr<CMap> &map, int local_level_id)
         if (!ghost.active || !ghost.has_position)
             continue;
 
-        if (ghost.level_id != local_level_id)
+        const bool sameLevel = (ghost.level_id == local_level_id);
+        const bool pinnedToWorldMapStage =
+            (!sameLevel &&
+             local_level_id == 0 &&
+             ghost.level_id >= 1 &&
+             ghost.level_id <= 16 &&
+             g_wm_snapshot.width > 0 &&
+             g_wm_snapshot.stages[ghost.level_id].valid != 0);
+
+        if (!sameLevel && !pinnedToWorldMapStage)
             continue;
 
-        const int csfX = static_cast<int>(std::lround(ghost.render_x));
-        const int csfY = static_cast<int>(std::lround(ghost.render_y));
-        const int scrX = (csfX >> STC) - scroll.x;
-        const int scrY = (csfY >> STC) - scroll.y;
-
-        int showX = scrX;
-        int showY = scrY;
+        int scrX = 0;
+        int scrY = 0;
+        int showX = 0;
+        int showY = 0;
         int origW = 16;
         int origH = (local_level_id == 0) ? 16 : 24;
 
-        GsSprite *spritePtr = nullptr;
-        if (numSprites > 0 && ghost.sprite_frame >= 0 && ghost.sprite_frame < numSprites)
+        if (sameLevel)
         {
-            GsSprite &candidate = gGraphics.getSprite(0, ghost.sprite_frame);
-            if (!candidate.empty())
+            const int csfX = static_cast<int>(std::lround(ghost.render_x));
+            const int csfY = static_cast<int>(std::lround(ghost.render_y));
+            scrX = (csfX >> STC) - scroll.x;
+            scrY = (csfY >> STC) - scroll.y;
+            showX = scrX;
+            showY = scrY;
+
+            GsSprite *spritePtr = nullptr;
+            if (numSprites > 0 && ghost.sprite_frame >= 0 && ghost.sprite_frame < numSprites)
             {
-                spritePtr = &candidate;
-                showX = scrX + candidate.getXOffset();
-                showY = scrY + candidate.getYOffset();
-                origW = std::max(1, static_cast<int>(candidate.getWidth()));
-                origH = std::max(1, static_cast<int>(candidate.getHeight()));
-            }
-        }
-
-        // Draw translucent tinted Keen sprite when visible inside the viewport
-        if (spritePtr != nullptr && scrX < gameres.w && scrY < gameres.h)
-        {
-            int drawW = origW;
-            int drawH = origH;
-
-            const bool insideVis =
-                (showX + drawW >= visGA.pos.x) &&
-                (showX <= visGA.pos.x + visGA.dim.x + 16) &&
-                (showY + drawH >= visGA.pos.y) &&
-                (showY <= visGA.pos.y + visGA.dim.y + 16);
-
-            if (insideVis)
-            {
-                if (showX + drawW > visGA.pos.x + visGA.dim.x + 16)
-                    drawW -= ((showX + drawW) - (visGA.pos.x + visGA.dim.x + 16));
-                if (showY + drawH > visGA.pos.y + visGA.dim.y + 16)
-                    drawH -= ((showY + drawH) - (visGA.pos.y + visGA.dim.y + 16));
-
-                if (drawW > 0 && drawH > 0)
+                GsSprite &candidate = gGraphics.getSprite(0, ghost.sprite_frame);
+                if (!candidate.empty())
                 {
-                    spritePtr->drawTintedSprite(showX, showY, drawW, drawH,
-                                                ghost.r, ghost.g, ghost.b, ghost.alpha);
+                    spritePtr = &candidate;
+                    showX = scrX + candidate.getXOffset();
+                    showY = scrY + candidate.getYOffset();
+                    origW = std::max(1, static_cast<int>(candidate.getWidth()));
+                    origH = std::max(1, static_cast<int>(candidate.getHeight()));
+                }
+            }
+
+            // Draw translucent tinted Keen sprite when visible inside the viewport
+            if (spritePtr != nullptr && scrX < gameres.w && scrY < gameres.h)
+            {
+                int drawW = origW;
+                int drawH = origH;
+
+                const bool insideVis =
+                    (showX + drawW >= visGA.pos.x) &&
+                    (showX <= visGA.pos.x + visGA.dim.x + 16) &&
+                    (showY + drawH >= visGA.pos.y) &&
+                    (showY <= visGA.pos.y + visGA.dim.y + 16);
+
+                if (insideVis)
+                {
+                    if (showX + drawW > visGA.pos.x + visGA.dim.x + 16)
+                        drawW -= ((showX + drawW) - (visGA.pos.x + visGA.dim.x + 16));
+                    if (showY + drawH > visGA.pos.y + visGA.dim.y + 16)
+                        drawH -= ((showY + drawH) - (visGA.pos.y + visGA.dim.y + 16));
+
+                    if (drawW > 0 && drawH > 0)
+                    {
+                        spritePtr->drawTintedSprite(showX, showY, drawW, drawH,
+                                                    ghost.r, ghost.g, ghost.b, ghost.alpha);
+                    }
                 }
             }
         }
+        else
+        {
+            // Local player is on the Overworld Map; pin remote player onto the entrance of the stage they're in
+            const auto &st = g_wm_snapshot.stages[ghost.level_id];
+            scrX = static_cast<int>(std::lround(st.tile_x * 16.0f)) - scroll.x;
+            scrY = static_cast<int>(std::lround(st.tile_y * 16.0f)) - scroll.y;
+            showX = scrX;
+            showY = scrY;
+            origW = 16;
+            origH = 16;
+        }
 
-        // Project marker for the web overlay (on-screen above head or off-screen edge badge)
+        // Project marker for the web overlay (on-screen above head/entrance or off-screen edge badge)
         if (g_projected_ghost_count >= MAX_PROJECTED_GHOSTS)
             continue;
 
@@ -630,7 +841,7 @@ void drawGhosts(const std::shared_ptr<CMap> &map, int local_level_id)
 
         ProjectedGhostMarker &marker = g_projected_ghosts[g_projected_ghost_count++];
         marker.player_id = ghost.player_id;
-        marker.level_id = local_level_id;
+        marker.level_id = ghost.level_id;
 
         if (isOnScreen)
         {

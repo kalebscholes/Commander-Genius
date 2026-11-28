@@ -90,7 +90,10 @@
 			></canvas>
 
 			{#if store.engineStarted && store.showGhostLabels}
-				<GhostOverlay markers={store.ghostMarkers} />
+				<GhostOverlay
+					markers={store.ghostMarkers}
+					localLevelId={store.localTelemetry?.levelId ?? -1}
+				/>
 			{/if}
 
 			{#if scanlinesEnabled}

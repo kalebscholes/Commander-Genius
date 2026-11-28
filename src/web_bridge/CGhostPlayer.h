@@ -58,6 +58,8 @@ namespace WebBridge
     void stepGhosts(float delta_ms);
     void drawGhosts(const std::shared_ptr<CMap> &map, int local_level_id);
     void clearProjectedGhosts();
+    void loadWorldMapSnapshot(int episode, const std::string &dataPath);
+    void captureWorldMap(int episode, const std::shared_ptr<CMap> &map);
 
     bool consumePendingRaceStart(uint32_t &out_seed, int &out_start_level);
     bool consumePendingRaceReset();
