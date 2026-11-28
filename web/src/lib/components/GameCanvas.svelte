@@ -1,11 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { RaceStore } from '../net/raceStore.svelte';
-	import {
-		formatMoveBindingLabel,
-		formatSdlKeyLabel,
-		type ControlPresetId
-	} from '../input/keybindings';
+	import { formatMoveBindingLabel, formatSdlKeyLabel } from '../input/keybindings';
 
 	interface Props {
 		store: RaceStore;
@@ -25,12 +21,6 @@
 	const fireLabel = $derived(formatSdlKeyLabel(store.activeBindings.fire, store.browserOS));
 	const statusLabel = $derived(formatSdlKeyLabel(store.activeBindings.status, store.browserOS));
 	const menuLabel = $derived(formatSdlKeyLabel(store.activeBindings.back, store.browserOS));
-
-	const PRESET_OPTIONS: { id: ControlPresetId; label: string; title: string }[] = [
-		{ id: 'macos', label: 'MACOS', title: 'Shift = Jump, Option = Pogo, Space = Raygun' },
-		{ id: 'classic', label: 'CLASSIC', title: 'Ctrl = Jump, Alt = Pogo, Space = Raygun' },
-		{ id: 'zx', label: 'Z-X', title: 'Z = Jump, X = Pogo, Space = Raygun' }
-	];
 
 	onMount(() => {
 		if (!canvasEl) return;
@@ -161,29 +151,12 @@
 					<strong class="key-cap">{menuLabel}</strong>
 				</span>
 			</div>
-
-			<div class="preset-row">
-				<span class="preset-label">KEYMAP:</span>
-				{#each PRESET_OPTIONS as opt (opt.id)}
-					<button
-						type="button"
-						class="dos-btn preset-btn"
-						class:dos-btn--active={store.controlMode === opt.id}
-						title={opt.title}
-						onclick={() => void store.selectControlPreset(opt.id)}
-					>
-						[ {opt.label} ]
-					</button>
-				{/each}
-				{#if store.controlMode === 'custom'}
-					<span class="custom-badge">[ CUSTOM ]</span>
-				{/if}
-			</div>
 		</div>
 
 		{#if store.hasMacCtrlConflict}
 			<div class="macos-warning">
-				[!] MACOS WARNING: CTRL + ARROWS SWITCHES MISSION CONTROL DESKTOPS — SELECT [ MACOS ] OR [ Z-X ] PRESET.
+				[!] MACOS WARNING: CTRL + ARROWS SWITCHES MISSION CONTROL DESKTOPS — OPEN [ CONFIG ] TO
+				SWITCH KEYMAP.
 			</div>
 		{/if}
 	</div>
@@ -256,7 +229,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		justify-content: space-between;
+		justify-content: center;
 		gap: 8px;
 		padding: 6px 8px;
 		background-color: var(--ega-black);
@@ -267,6 +240,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
+		justify-content: center;
 		gap: 6px;
 		font-size: 12px;
 		color: var(--ega-lgrey);
@@ -280,31 +254,6 @@
 	.key-cap {
 		color: var(--ega-yellow);
 		font-weight: 700;
-	}
-
-	.preset-row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px;
-	}
-
-	.preset-label {
-		font-size: 11px;
-		color: var(--ega-lgrey);
-		margin-right: 2px;
-	}
-
-	.preset-btn {
-		padding: 2px 6px;
-		font-size: 11px;
-	}
-
-	.custom-badge {
-		font-size: 11px;
-		color: var(--ega-lgreen);
-		font-weight: 700;
-		padding: 0 4px;
 	}
 
 	.macos-warning {

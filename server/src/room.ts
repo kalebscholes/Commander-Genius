@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
+import type { HighScoreStore } from "./highScores.js";
 import type {
   ClientMessage,
+  GameDifficulty,
   LevelSplit,
   PlayerSnapshot,
   RGBColor,
@@ -34,6 +36,20 @@ function clampStartLevel(n: number, mode: RaceMode): number {
   return Math.max(min, Math.min(16, Math.round(n)));
 }
 
+function clampDifficulty(n: number): GameDifficulty {
+  if (!Number.isFinite(n)) return 2;
+  const clamped = Math.max(1, Math.min(6, Math.round(n)));
+  return clamped as GameDifficulty;
+}
+
+function countCompletedLevels(mask: number): number {
+  let count = 0;
+  for (let lvl = 1; lvl <= 16; lvl++) {
+    if ((mask & (1 << lvl)) !== 0) count++;
+  }
+  return count;
+}
+
 function sanitizeColor(color: RGBColor | undefined, fallback: RGBColor): RGBColor {
   if (!Array.isArray(color) || color.length !== 3) return fallback;
   return [
@@ -58,6 +74,10 @@ interface PeerEntry {
   activeStageId: number;
   stageEnteredAt: number | null;
   stageEnteredScore: number;
+  isPaused: boolean;
+  pauseStartedAt: number | null;
+  pausedTotalMs: number;
+  stagePausedTotalMs: number;
 }
 
 export class RaceRoom {
@@ -65,13 +85,17 @@ export class RaceRoom {
   private peers = new Map<string, PeerEntry>();
   private hostId = 0;
   private episode: VorticonEpisode = 1;
+  private difficulty: GameDifficulty = 2;
   private raceMode: RaceMode = "full_episode";
   private startLevel = 0;
   private status: RaceStatus = "lobby";
   private raceStartAt: number | null = null;
   private rngSeed: number | null = null;
 
-  constructor(readonly roomId: string) {}
+  constructor(
+    readonly roomId: string,
+    private readonly highScores?: HighScoreStore
+  ) {}
 
   get connectionCount(): number {
     return this.peers.size;
@@ -114,6 +138,10 @@ export class RaceRoom {
       entry.activeStageId = 0;
       entry.stageEnteredAt = null;
       entry.stageEnteredScore = 0;
+      entry.isPaused = false;
+      entry.pauseStartedAt = null;
+      entry.pausedTotalMs = 0;
+      entry.stagePausedTotalMs = 0;
     }
   }
 
@@ -145,6 +173,10 @@ export class RaceRoom {
       activeStageId: 0,
       stageEnteredAt: null,
       stageEnteredScore: 0,
+      isPaused: false,
+      pauseStartedAt: null,
+      pausedTotalMs: 0,
+      stagePausedTotalMs: 0,
     });
     if (this.hostId === 0) {
       this.hostId = playerId;
@@ -155,6 +187,7 @@ export class RaceRoom {
       selfId: playerId,
       hostId: this.hostId,
       episode: this.episode,
+      difficulty: this.difficulty,
       raceMode: this.raceMode,
       startLevel: this.startLevel,
       status: this.status,
@@ -222,6 +255,15 @@ export class RaceRoom {
           this.clearAllPeerRunState();
           this.broadcast({ type: "episode_changed", episode: this.episode });
         }
+        break;
+      }
+
+      case "set_difficulty": {
+        if (player.playerId !== this.hostId) return;
+        const nextDifficulty = clampDifficulty(msg.difficulty);
+        this.difficulty = nextDifficulty;
+        this.clearAllPeerRunState();
+        this.broadcast({ type: "difficulty_changed", difficulty: this.difficulty });
         break;
       }
 
@@ -305,12 +347,17 @@ export class RaceRoom {
           entry.activeStageId = this.startLevel >= 1 ? this.startLevel : 0;
           entry.stageEnteredAt = this.startLevel >= 1 ? this.raceStartAt : null;
           entry.stageEnteredScore = 0;
+          entry.isPaused = false;
+          entry.pauseStartedAt = null;
+          entry.pausedTotalMs = 0;
+          entry.stagePausedTotalMs = 0;
         }
 
         this.broadcast({
           type: "race_start",
           rngSeed,
           countdownSeconds,
+          difficulty: this.difficulty,
           raceMode: this.raceMode,
           startLevel: this.startLevel,
           serverNow: now,
@@ -335,6 +382,23 @@ export class RaceRoom {
           break;
         }
 
+        const now = Date.now();
+        const isPausedNow = Boolean(msg.paused);
+        if (now >= this.raceStartAt) {
+          if (isPausedNow && !peer.isPaused) {
+            peer.isPaused = true;
+            peer.pauseStartedAt = now;
+          } else if (!isPausedNow && peer.isPaused) {
+            if (peer.pauseStartedAt !== null) {
+              const delta = Math.max(0, now - peer.pauseStartedAt);
+              peer.pausedTotalMs += delta;
+              peer.stagePausedTotalMs += delta;
+            }
+            peer.isPaused = false;
+            peer.pauseStartedAt = null;
+          }
+        }
+
         this.broadcast(
           {
             type: "peer_telemetry",
@@ -348,8 +412,11 @@ export class RaceRoom {
           connId
         );
 
-        const now = Date.now();
-        const elapsedMs = Math.max(0, now - this.raceStartAt);
+        const activePauseMs =
+          peer.isPaused && peer.pauseStartedAt !== null
+            ? Math.max(0, now - peer.pauseStartedAt)
+            : 0;
+        const elapsedMs = Math.max(0, now - this.raceStartAt - peer.pausedTotalMs - activePauseMs);
         const safeScore = Number.isFinite(msg.score)
           ? Math.max(0, Math.round(msg.score))
           : player.score;
@@ -360,6 +427,7 @@ export class RaceRoom {
           peer.activeStageId = msg.levelId;
           peer.stageEnteredAt = Math.max(now, this.raceStartAt);
           peer.stageEnteredScore = safeScore;
+          peer.stagePausedTotalMs = 0;
         } else if (msg.levelId === 0) {
           peer.activeStageId = 0;
         }
@@ -385,7 +453,10 @@ export class RaceRoom {
                 scoreDelta = safeScore;
               } else {
                 const enteredAt = peer.stageEnteredAt ?? this.raceStartAt;
-                durationMs = Math.max(0, now - enteredAt);
+                durationMs = Math.max(
+                  0,
+                  now - enteredAt - peer.stagePausedTotalMs - activePauseMs
+                );
                 splitTimeMs = elapsedMs;
                 scoreDelta = Math.max(0, safeScore - peer.stageEnteredScore);
               }
@@ -410,6 +481,9 @@ export class RaceRoom {
           this.raceMode === "level_by_level" &&
           this.startLevel >= 1 &&
           (msg.completedMask & (1 << this.startLevel)) !== 0;
+        const wasGameOver = (player.itemsMask & (1 << 5)) !== 0;
+        const isGameOver = (msg.itemsMask & (1 << 5)) !== 0;
+        const gameOverJustNow = !wasGameOver && isGameOver;
 
         let finishedJustNow = false;
         if ((episodeFinished || stageFinished) && player.finishedMs === null) {
@@ -424,7 +498,8 @@ export class RaceRoom {
           player.score !== safeScore ||
           player.lives !== safeLives ||
           splitsChanged ||
-          finishedJustNow
+          finishedJustNow ||
+          gameOverJustNow
         ) {
           player.levelId = msg.levelId;
           player.completedMask = msg.completedMask;
@@ -443,6 +518,31 @@ export class RaceRoom {
             levelSplits: player.levelSplits,
             finishedMs: player.finishedMs,
           });
+        }
+
+        if ((finishedJustNow || gameOverJustNow) && this.highScores && safeScore > 0) {
+          const stagesCleared = Math.max(
+            Object.keys(player.levelSplits).length,
+            countCompletedLevels(player.completedMask)
+          );
+          const recorded = this.highScores.record({
+            episode: this.episode,
+            playerName: player.name,
+            score: safeScore,
+            timeMs: finishedJustNow ? player.finishedMs : elapsedMs,
+            stagesCleared,
+            difficulty: this.difficulty,
+            raceMode: this.raceMode,
+            status: finishedJustNow ? "finished" : "gameover",
+            roomId: this.roomId,
+          });
+          if (recorded) {
+            this.broadcast({
+              type: "highscores_updated",
+              episode: this.episode,
+              entries: recorded.entries,
+            });
+          }
         }
         break;
       }

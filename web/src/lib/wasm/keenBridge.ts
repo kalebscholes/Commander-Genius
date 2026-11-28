@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import type { VorticonEpisode } from '../net/protocol';
+import type { GameDifficulty, VorticonEpisode } from '../net/protocol';
 import { INP_CMD, type ActiveKeybindings } from '../input/keybindings';
 import {
 	detectEpisodeFromFilename,
@@ -8,6 +8,12 @@ import {
 } from '../assets/assetUtils';
 
 export type { DetectedEpisodes, AssetFileEntry };
+
+export interface SaveSlotInfo {
+	slot: number;
+	exists: boolean;
+	name: string;
+}
 
 export interface TelemetrySnapshot {
 	episode: number;
@@ -28,6 +34,8 @@ export interface TelemetrySnapshot {
 	lastCompletedLevel: number;
 	controlsSeq: number;
 	isPaused: boolean;
+	saveLoadSeq: number;
+	lastSaveLoadStatus: number;
 }
 
 interface EmscriptenFS {
@@ -80,8 +88,14 @@ export class KeenWasmBridge {
 	private fnFreezeCountdown: ((seconds: number, seed: number) => void) | null = null;
 	private fnResetRaceToLobby: (() => void) | null = null;
 	private fnLaunchEpisode: ((episode: number) => void) | null = null;
+	private fnSetGameDifficulty: ((difficulty: number) => void) | null = null;
 	private fnSetControlPreset: ((preset: number, applyNow: number) => void) | null = null;
 	private fnGetControlKeysym: ((command: number) => number) | null = null;
+	private fnSaveGameSlot: ((slot: number, name: string) => number) | null = null;
+	private fnLoadGameSlot: ((slot: number) => number) | null = null;
+	private fnHasSaveSlot: ((slot: number) => number) | null = null;
+	private fnDeleteSaveSlot: ((slot: number) => number) | null = null;
+	private fnGetSaveSlotName: ((slot: number) => string) | null = null;
 
 	private onRuntimeError: ((source: 'WASM' | 'VFS', message: string) => void) | null = null;
 
@@ -171,6 +185,9 @@ export class KeenWasmBridge {
 		this.fnLaunchEpisode = mod.cwrap('launch_vorticon_episode', null, ['number']) as (
 			episode: number
 		) => void;
+		this.fnSetGameDifficulty = mod.cwrap('set_game_difficulty', null, ['number']) as (
+			difficulty: number
+		) => void;
 		this.fnSetControlPreset = mod.cwrap('set_control_preset', null, ['number', 'number']) as (
 			preset: number,
 			applyNow: number
@@ -178,6 +195,22 @@ export class KeenWasmBridge {
 		this.fnGetControlKeysym = mod.cwrap('get_control_keysym', 'number', ['number']) as (
 			command: number
 		) => number;
+		this.fnSaveGameSlot = mod.cwrap('save_game_slot', 'number', ['number', 'string']) as (
+			slot: number,
+			name: string
+		) => number;
+		this.fnLoadGameSlot = mod.cwrap('load_game_slot', 'number', ['number']) as (
+			slot: number
+		) => number;
+		this.fnHasSaveSlot = mod.cwrap('has_save_slot', 'number', ['number']) as (
+			slot: number
+		) => number;
+		this.fnDeleteSaveSlot = mod.cwrap('delete_save_slot', 'number', ['number']) as (
+			slot: number
+		) => number;
+		this.fnGetSaveSlotName = mod.cwrap('get_save_slot_name', 'string', ['number']) as (
+			slot: number
+		) => string;
 	}
 
 	private async mountStorage(mod: CGeniusModule): Promise<void> {
@@ -419,7 +452,9 @@ export class KeenWasmBridge {
 			scoreboardSeq: u32[base + 14],
 			lastCompletedLevel: i32[base + 15],
 			controlsSeq: u32[base + 16],
-			isPaused: u32[base + 17] !== 0
+			isPaused: u32[base + 17] !== 0,
+			saveLoadSeq: u32[base + 18],
+			lastSaveLoadStatus: i32[base + 19]
 		};
 	}
 
@@ -428,6 +463,48 @@ export class KeenWasmBridge {
 		if (applyNow) {
 			await this.persistStorage();
 		}
+	}
+
+	setGameDifficulty(difficulty: GameDifficulty) {
+		this.fnSetGameDifficulty?.(difficulty);
+	}
+
+	hasSaveSlot(slot: number): boolean {
+		if (!this.fnHasSaveSlot) return false;
+		return this.fnHasSaveSlot(slot) !== 0;
+	}
+
+	listSaveSlots(): SaveSlotInfo[] {
+		const slots: SaveSlotInfo[] = [];
+		for (let slot = 1; slot <= 8; slot++) {
+			const exists = this.hasSaveSlot(slot);
+			const name = exists ? (this.fnGetSaveSlotName?.(slot) ?? '') : '';
+			slots.push({ slot, exists, name });
+		}
+		return slots;
+	}
+
+	saveGameSlot(slot: number, name?: string): boolean {
+		if (!this.fnSaveGameSlot) return false;
+		return this.fnSaveGameSlot(slot, name ?? '') !== 0;
+	}
+
+	loadGameSlot(slot: number): boolean {
+		if (!this.fnLoadGameSlot) return false;
+		return this.fnLoadGameSlot(slot) !== 0;
+	}
+
+	async deleteSaveSlot(slot: number): Promise<boolean> {
+		if (!this.fnDeleteSaveSlot) return false;
+		const deleted = this.fnDeleteSaveSlot(slot) !== 0;
+		if (deleted) {
+			await this.persistStorage();
+		}
+		return deleted;
+	}
+
+	async flushStorage(): Promise<void> {
+		await this.persistStorage();
 	}
 
 	readActiveKeybindings(): ActiveKeybindings | null {

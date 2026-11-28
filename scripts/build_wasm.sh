@@ -7,6 +7,8 @@ mkdir -p "${OUT_DIR}"
 
 ENABLE_CHEATS="${ENABLE_CHEATS:-0}"
 ENABLE_LOCAL_MULTIPLAYER="${ENABLE_LOCAL_MULTIPLAYER:-0}"
+ENABLE_LOAD_SAVE="${ENABLE_LOAD_SAVE:-0}"
+ENABLE_INGAME_HIGHSCORES="${ENABLE_INGAME_HIGHSCORES:-0}"
 
 if [ "${1:-}" = "--local" ]; then
     EMSDK_DIR="${EMSDK_DIR:-/home/antigravity/emsdk}"
@@ -19,7 +21,10 @@ if [ "${1:-}" = "--local" ]; then
         exit 1
     fi
     BUILD_DIR="${ROOT_DIR}/build-wasm"
-    ENABLE_CHEATS="${ENABLE_CHEATS}" ENABLE_LOCAL_MULTIPLAYER="${ENABLE_LOCAL_MULTIPLAYER}" \
+    ENABLE_CHEATS="${ENABLE_CHEATS}" \
+    ENABLE_LOCAL_MULTIPLAYER="${ENABLE_LOCAL_MULTIPLAYER}" \
+    ENABLE_LOAD_SAVE="${ENABLE_LOAD_SAVE}" \
+    ENABLE_INGAME_HIGHSCORES="${ENABLE_INGAME_HIGHSCORES}" \
         emcmake cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release
     cmake --build "${BUILD_DIR}" --target CGeniusExe -j"$(nproc)"
 else
@@ -28,6 +33,8 @@ else
         --target wasm-artifacts
         --build-arg "ENABLE_CHEATS=${ENABLE_CHEATS}"
         --build-arg "ENABLE_LOCAL_MULTIPLAYER=${ENABLE_LOCAL_MULTIPLAYER}"
+        --build-arg "ENABLE_LOAD_SAVE=${ENABLE_LOAD_SAVE}"
+        --build-arg "ENABLE_INGAME_HIGHSCORES=${ENABLE_INGAME_HIGHSCORES}"
         --output "type=local,dest=${OUT_DIR}"
     )
     if [ -n "${SSL_CERT_FILE:-}" ] && [ -f "${SSL_CERT_FILE}" ]; then
@@ -39,5 +46,5 @@ else
     docker build "${DOCKER_ARGS[@]}" "${ROOT_DIR}"
 fi
 
-echo "WASM build complete (ENABLE_CHEATS=${ENABLE_CHEATS}, ENABLE_LOCAL_MULTIPLAYER=${ENABLE_LOCAL_MULTIPLAYER}):"
+echo "WASM build complete (ENABLE_CHEATS=${ENABLE_CHEATS}, ENABLE_LOCAL_MULTIPLAYER=${ENABLE_LOCAL_MULTIPLAYER}, ENABLE_LOAD_SAVE=${ENABLE_LOAD_SAVE}, ENABLE_INGAME_HIGHSCORES=${ENABLE_INGAME_HIGHSCORES}):"
 ls -lh "${OUT_DIR}/cgenius.js" "${OUT_DIR}/cgenius.wasm"

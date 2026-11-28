@@ -1,6 +1,13 @@
 <script lang="ts">
 	import type { RaceStore } from '../net/raceStore.svelte';
-	import { EGA_SWATCHES, EPISODE_META, hexToRgb, rgbToHex } from '../theme/ega';
+	import {
+		DIFFICULTY_LEVELS,
+		DIFFICULTY_META,
+		EGA_SWATCHES,
+		EPISODE_META,
+		hexToRgb,
+		rgbToHex
+	} from '../theme/ega';
 	import type { RGBColor, VorticonEpisode } from '../net/protocol';
 
 	interface Props {
@@ -146,12 +153,11 @@
 			</div>
 		</div>
 
-		<!-- Episode Selector -->
+		<!-- Episode Selector (loaded episodes only) -->
 		<div class="episode-row">
 			<span class="field-label">EPISODE:</span>
 			<div class="ep-buttons">
-				{#each [1, 2, 3] as ep (ep)}
-					{@const epNum = ep as VorticonEpisode}
+				{#each ([1, 2, 3] as VorticonEpisode[]).filter((ep) => store.assetsLoaded[ep]) as epNum (epNum)}
 					<button
 						type="button"
 						class="dos-btn"
@@ -161,11 +167,20 @@
 					>
 						{EPISODE_META[epNum].code}: {EPISODE_META[epNum].title}
 					</button>
+				{:else}
+					<span class="ega-text-yellow ep-empty-note">
+						NO EPISODES LOADED — OPEN [ CONFIG / ASSETS ]
+					</span>
 				{/each}
 			</div>
+			{#if !store.hasEpisodeAssets}
+				<div class="ega-text-red ep-empty-note">
+					ROOM ACTIVE: {EPISODE_META[store.episode].code} (ASSETS NOT LOADED LOCALLY)
+				</div>
+			{/if}
 		</div>
 
-		<!-- Race Mode & Starting Point Selector -->
+		<!-- Race Mode, Difficulty & Starting Point Selector -->
 		<div class="mode-grid">
 			<div class="episode-row">
 				<span class="field-label">RACE MODE:</span>
@@ -188,6 +203,28 @@
 					>
 						LEVEL-BY-LEVEL RUN
 					</button>
+				</div>
+			</div>
+
+			<div class="episode-row">
+				<span class="field-label">
+					DIFFICULTY:
+					<span style="color: {DIFFICULTY_META[store.difficulty].color}">
+						{DIFFICULTY_META[store.difficulty].label}
+					</span>
+				</span>
+				<div class="ep-buttons">
+					{#each DIFFICULTY_LEVELS as diff (diff)}
+						<button
+							type="button"
+							class="dos-btn diff-btn"
+							class:dos-btn--active={store.difficulty === diff}
+							disabled={!store.isHost}
+							onclick={() => store.setDifficulty(diff)}
+						>
+							{DIFFICULTY_META[diff].label}
+						</button>
+					{/each}
 				</div>
 			</div>
 
@@ -363,6 +400,16 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
+	}
+
+	.diff-btn {
+		padding: 3px 8px;
+		font-size: 11px;
+	}
+
+	.ep-empty-note {
+		font-size: 11px;
+		font-weight: 700;
 	}
 
 	.mode-grid {

@@ -33,6 +33,8 @@ struct KeenTelemetry
     int32_t  last_completed_level;   // +15: 1..16 on stage clear, 0 on episode finish/gameover
     uint32_t controls_seq;           // +16: Increments whenever CInput bindings are changed/loaded
     uint32_t is_paused;              // +17: 1 when ESC menu or P pause dialog is active, 0 otherwise
+    uint32_t save_load_seq;          // +18: Increments when a save or load operation completes
+    int32_t  last_save_load_status;  // +19: 1=save ok, -1=save fail, 2=load ok, -2=load fail
 };
 
 extern "C" {
@@ -64,9 +66,17 @@ CG_WEB_EXPORT void start_race_at_level(int seconds, uint32_t rng_seed, int start
 CG_WEB_EXPORT void freeze_for_countdown(int seconds, uint32_t rng_seed);
 CG_WEB_EXPORT void reset_race_to_lobby();
 CG_WEB_EXPORT void launch_vorticon_episode(int episode);
+CG_WEB_EXPORT void set_game_difficulty(int difficulty);
 
 // OS-Aware Control Presets & Keybinding Sync (JS <-> C++)
 CG_WEB_EXPORT void    set_control_preset(int preset, int apply_now);
 CG_WEB_EXPORT int32_t get_control_keysym(int command);
+
+// Save / Load Hooks (JS <-> C++)
+CG_WEB_EXPORT int32_t     save_game_slot(int slot, const char* name);
+CG_WEB_EXPORT int32_t     load_game_slot(int slot);
+CG_WEB_EXPORT int32_t     has_save_slot(int slot);
+CG_WEB_EXPORT int32_t     delete_save_slot(int slot);
+CG_WEB_EXPORT const char* get_save_slot_name(int slot);
 
 } // extern "C"

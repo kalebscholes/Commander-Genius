@@ -97,10 +97,46 @@ void VorticonEngine::ponder(const float deltaT)
         gMenuController.hide(false);
         gMenuController.clearMenuStack();
         gBehaviorEngine.setNumPlayers(1);
-        gBehaviorEngine.mDifficulty = NORMAL;
+        gBehaviorEngine.mDifficulty = static_cast<Difficulty>(WebBridge::getSelectedDifficulty());
         const int targetLevel = (startLevel >= 1 && startLevel <= 16) ? startLevel : WORLD_MAP_LEVEL_VORTICON;
         g_bridge_initiated_playgame = true;
         gEventManager.add( new GMSwitchToPlayGameMode(mEp, mDataPath, targetLevel) );
+    }
+
+    int saveSlot = 0;
+    std::string saveName;
+    if(WebBridge::consumePendingSaveGame(saveSlot, saveName))
+    {
+        if(mOpenedGamePlay)
+        {
+            gSaveGameController.setGameDirectory(mDataPath);
+            gSaveGameController.setEpisode(mEp);
+            gSaveGameController.prepareSaveGame(saveSlot, saveName);
+        }
+        else
+        {
+            WebBridge::notifySaveLoadEvent(false, false);
+        }
+    }
+
+    int loadSlot = 0;
+    if(WebBridge::consumePendingLoadGame(loadSlot))
+    {
+        gSaveGameController.setGameDirectory(mDataPath);
+        gSaveGameController.setEpisode(mEp);
+        if(gSaveGameController.hasSaveSlot(loadSlot))
+        {
+            mpInfoScene = nullptr;
+            gBehaviorEngine.setPause(false);
+            gMenuController.lock(false);
+            gMenuController.hide(false);
+            gMenuController.clearMenuStack();
+            gSaveGameController.prepareLoadGame(loadSlot);
+        }
+        else
+        {
+            WebBridge::notifySaveLoadEvent(true, false);
+        }
     }
 
     if(gMenuController.active() || gBehaviorEngine.paused())
@@ -376,6 +412,7 @@ void VorticonEngine::pumpEvent(const std::shared_ptr<CEvent> &evPtr)
         mOpenedGamePlay = true;
         gBehaviorEngine.setPause(false);
         gEventManager.add( new CloseAllMenusEvent() );
+        WebBridge::notifySaveLoadEvent(true, true);
     }
     else if( std::dynamic_pointer_cast<const OpenMainMenuEvent>(evPtr) )
     {

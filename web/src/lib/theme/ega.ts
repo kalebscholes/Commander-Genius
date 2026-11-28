@@ -1,4 +1,4 @@
-import type { RGBColor, VorticonEpisode } from '../net/protocol';
+import type { GameDifficulty, RGBColor, VorticonEpisode } from '../net/protocol';
 
 export interface EgaSwatch {
 	name: string;
@@ -16,6 +16,20 @@ export const EGA_SWATCHES: EgaSwatch[] = [
 	{ name: 'AMBER', rgb: [255, 170, 85], hex: '#FFAA55' },
 	{ name: 'WHITE', rgb: [255, 255, 255], hex: '#FFFFFF' }
 ];
+
+export const DIFFICULTY_LEVELS: GameDifficulty[] = [1, 2, 3, 4, 5, 6];
+
+export const DIFFICULTY_META: Record<
+	GameDifficulty,
+	{ label: string; short: string; color: string }
+> = {
+	1: { label: 'EASY', short: 'EASY', color: '#55FF55' },
+	2: { label: 'NORMAL', short: 'NORM', color: '#55FFFF' },
+	3: { label: 'HARD', short: 'HARD', color: '#FFFF55' },
+	4: { label: 'EXPERT', short: 'EXPT', color: '#FFAA55' },
+	5: { label: 'NINJA', short: 'NINJ', color: '#FF55FF' },
+	6: { label: 'ELITE', short: 'ELIT', color: '#FF5555' }
+};
 
 export const EPISODE_META: Record<
 	VorticonEpisode,

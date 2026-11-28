@@ -1,6 +1,7 @@
 import { RaceSocket } from './raceSocket';
 import type {
 	ClientMessage,
+	GameDifficulty,
 	PlayerSnapshot,
 	RGBColor,
 	RaceMode,
@@ -8,8 +9,9 @@ import type {
 	ServerMessage,
 	VorticonEpisode
 } from './protocol';
-import { KeenWasmBridge, type TelemetrySnapshot } from '../wasm/keenBridge';
+import { KeenWasmBridge, type SaveSlotInfo, type TelemetrySnapshot } from '../wasm/keenBridge';
 import { assetVault } from '../assets/assetVault.svelte';
+import { highScoresStore } from '../scores/highScores.svelte';
 import { countCompletedLevels } from '../theme/ega';
 import {
 	PRESET_CODE_MAP,
@@ -52,6 +54,7 @@ export class RaceStore {
 	selfId = $state(0);
 	hostId = $state(0);
 	episode = $state<VorticonEpisode>(1);
+	difficulty = $state<GameDifficulty>(2);
 	raceMode = $state<RaceMode>('full_episode');
 	startLevel = $state(0);
 	status = $state<RaceStatus>('lobby');
@@ -59,6 +62,8 @@ export class RaceStore {
 	raceStartAt = $state<number | null>(null);
 	serverClockOffsetMs = $state(0);
 	nowMs = $state(Date.now());
+	pausedAccumMs = $state(0);
+	pauseStartedAtMs = $state<number | null>(null);
 
 	players = $state<PlayerSnapshot[]>([]);
 	localName = $state('KEEN_RACER');
@@ -107,9 +112,11 @@ export class RaceStore {
 	});
 	readonly elapsedRaceMs = $derived.by(() => {
 		if (this.raceStartAt === null) return 0;
-		if (this.status === 'lobby') return 0;
-		const serverNow = this.nowMs + this.serverClockOffsetMs;
-		return Math.max(0, serverNow - this.raceStartAt);
+		if (this.status === 'lobby' || this.status === 'countdown') return 0;
+		const effectiveNow =
+			(this.pauseStartedAtMs !== null ? this.pauseStartedAtMs : this.nowMs) +
+			this.serverClockOffsetMs;
+		return Math.max(0, effectiveNow - this.raceStartAt - this.pausedAccumMs);
 	});
 	readonly rankedScoreboard = $derived.by(() => {
 		return [...this.players].sort((a, b) => {
@@ -189,13 +196,16 @@ export class RaceStore {
 	private nextErrorId = 1;
 	private lastCanvas: HTMLCanvasElement | null = null;
 	private lastLevelStartSeq = 0;
+	private lastScoreboardSeq = 0;
 	private lastControlsSeq = 0;
+	private lastSaveLoadSeq = 0;
 	private socket: RaceSocket | null = null;
 	private telemetryTimer: ReturnType<typeof setInterval> | null = null;
 	private clockRaf: number | null = null;
 
 	constructor() {
 		this.initBrowserControls();
+		highScoresStore.init();
 	}
 
 	private initBrowserControls() {
@@ -369,6 +379,7 @@ export class RaceStore {
 			}
 
 			this.wasmReady = true;
+			this.bridge.setGameDifficulty(this.difficulty);
 			const presetToStage: ControlPresetId =
 				this.controlMode === 'custom'
 					? getDefaultPresetForOS(this.browserOS)
@@ -416,10 +427,36 @@ export class RaceStore {
 		}
 	}
 
+	listSaveSlots(): SaveSlotInfo[] {
+		if (!this.wasmReady) return [];
+		return this.bridge.listSaveSlots();
+	}
+
+	hasSaveSlot(slot: number): boolean {
+		if (!this.wasmReady) return false;
+		return this.bridge.hasSaveSlot(slot);
+	}
+
+	saveGameSlot(slot: number, name?: string): boolean {
+		if (!this.wasmReady || !this.engineStarted) return false;
+		return this.bridge.saveGameSlot(slot, name);
+	}
+
+	loadGameSlot(slot: number): boolean {
+		if (!this.wasmReady || !this.engineStarted) return false;
+		return this.bridge.loadGameSlot(slot);
+	}
+
+	async deleteSaveSlot(slot: number): Promise<boolean> {
+		if (!this.wasmReady) return false;
+		return this.bridge.deleteSaveSlot(slot);
+	}
+
 	launchEngine() {
 		if (!this.wasmReady || !this.hasEpisodeAssets) return;
 		try {
 			const alreadyStarted = this.engineStarted;
+			this.bridge.setGameDifficulty(this.difficulty);
 			this.bridge.startEngine(this.episode);
 			this.engineStarted = true;
 			if (!alreadyStarted && this.controlMode !== 'custom') {
@@ -462,6 +499,13 @@ export class RaceStore {
 	setEpisode(ep: VorticonEpisode) {
 		if (!this.isHost) return;
 		this.send({ type: 'set_episode', episode: ep });
+	}
+
+	setDifficulty(difficulty: GameDifficulty) {
+		if (!this.isHost) return;
+		this.difficulty = difficulty;
+		this.bridge.setGameDifficulty(difficulty);
+		this.send({ type: 'set_difficulty', difficulty });
 	}
 
 	setRaceMode(mode: RaceMode) {
@@ -514,11 +558,17 @@ export class RaceStore {
 		this.send({ type: 'reset_race' });
 	}
 
+	private resetPauseClock() {
+		this.pausedAccumMs = 0;
+		this.pauseStartedAtMs = null;
+	}
+
 	private triggerLocalCountdown(seconds: number) {
 		const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
 		this.rngSeed = seed;
 		this.serverClockOffsetMs = 0;
 		this.raceStartAt = Date.now() + seconds * 1000;
+		this.resetPauseClock();
 		this.status = 'countdown';
 		this.bridge.freezeForCountdown(seconds, seed);
 	}
@@ -536,12 +586,14 @@ export class RaceStore {
 				this.selfId = msg.selfId;
 				this.hostId = msg.hostId;
 				this.episode = msg.episode;
+				this.difficulty = msg.difficulty ?? 2;
 				this.raceMode = msg.raceMode;
 				this.startLevel = msg.startLevel;
 				this.status = msg.status;
 				this.raceStartAt = msg.raceStartAt;
 				this.rngSeed = msg.rngSeed;
 				this.players = msg.players;
+				this.bridge.setGameDifficulty(this.difficulty);
 
 				const me = msg.players.find((p) => p.playerId === msg.selfId);
 				if (me) {
@@ -621,6 +673,23 @@ export class RaceStore {
 				break;
 			}
 
+			case 'difficulty_changed': {
+				this.difficulty = msg.difficulty;
+				this.bridge.setGameDifficulty(msg.difficulty);
+				this.players = this.players.map((p) => ({
+					...p,
+					ready: false,
+					levelId: -1,
+					completedMask: 0,
+					itemsMask: 0,
+					score: 0,
+					lives: 3,
+					levelSplits: {},
+					finishedMs: null
+				}));
+				break;
+			}
+
 			case 'race_mode_changed': {
 				this.raceMode = msg.raceMode;
 				this.startLevel = msg.startLevel;
@@ -646,9 +715,11 @@ export class RaceStore {
 			case 'race_start': {
 				this.serverClockOffsetMs = msg.serverNow - Date.now();
 				this.rngSeed = msg.rngSeed;
+				this.difficulty = msg.difficulty ?? this.difficulty;
 				this.raceMode = msg.raceMode;
 				this.startLevel = msg.startLevel;
 				this.raceStartAt = msg.raceStartAt;
+				this.resetPauseClock();
 				this.status = 'countdown';
 				this.players = this.players.map((p) => {
 					let nextSplits = {};
@@ -670,6 +741,7 @@ export class RaceStore {
 					};
 				});
 
+				this.bridge.setGameDifficulty(this.difficulty);
 				if (!this.engineStarted && this.hasEpisodeAssets) {
 					this.launchEngine();
 				}
@@ -682,6 +754,7 @@ export class RaceStore {
 				this.status = 'lobby';
 				this.raceStartAt = null;
 				this.rngSeed = null;
+				this.resetPauseClock();
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
@@ -741,6 +814,11 @@ export class RaceStore {
 				break;
 			}
 
+			case 'highscores_updated': {
+				highScoresStore.applyServerUpdate(msg.episode, msg.entries);
+				break;
+			}
+
 			case 'error': {
 				this.pushError('NET', 'ERR_SERVER', msg.message);
 				break;
@@ -789,6 +867,16 @@ export class RaceStore {
 			if (!snap) return;
 			this.localTelemetry = snap;
 
+			if (this.status === 'racing') {
+				const menuPaused = snap.inGameplay && snap.isPaused;
+				if (menuPaused && this.pauseStartedAtMs === null) {
+					this.pauseStartedAtMs = Date.now();
+				} else if (!menuPaused && this.pauseStartedAtMs !== null) {
+					this.pausedAccumMs += Math.max(0, Date.now() - this.pauseStartedAtMs);
+					this.pauseStartedAtMs = null;
+				}
+			}
+
 			if (snap.levelStartSeq !== this.lastLevelStartSeq) {
 				this.lastLevelStartSeq = snap.levelStartSeq;
 				this.handleInGameLevelStart(snap.levelStartTarget);
@@ -797,6 +885,39 @@ export class RaceStore {
 			if (snap.controlsSeq !== this.lastControlsSeq) {
 				this.lastControlsSeq = snap.controlsSeq;
 				this.syncBindingsFromBridge(true);
+			}
+
+			if (snap.saveLoadSeq !== this.lastSaveLoadSeq) {
+				this.lastSaveLoadSeq = snap.saveLoadSeq;
+				if (snap.lastSaveLoadStatus === 1) {
+					void this.bridge.flushStorage();
+				}
+			}
+
+			if (snap.scoreboardSeq !== this.lastScoreboardSeq) {
+				this.lastScoreboardSeq = snap.scoreboardSeq;
+				if (snap.lastCompletedLevel === 0 && snap.score > 0) {
+					const isGameOver = (snap.itemsMask & (1 << 5)) !== 0;
+					const ep =
+						snap.episode === 1 || snap.episode === 2 || snap.episode === 3
+							? (snap.episode as VorticonEpisode)
+							: this.episode;
+					const recordInput = {
+						episode: ep,
+						playerName: this.localName,
+						score: snap.score,
+						timeMs: this.raceStartAt !== null ? this.elapsedRaceMs : null,
+						stagesCleared: countCompletedLevels(snap.completedMask),
+						difficulty: this.difficulty,
+						raceMode: this.raceMode,
+						status: (isGameOver ? 'gameover' : 'finished') as 'finished' | 'gameover',
+						roomId: this.roomId || undefined
+					};
+					highScoresStore.recordLocalScore(recordInput);
+					if (!this.connected) {
+						void highScoresStore.submitToServer(recordInput);
+					}
+				}
 			}
 
 			if (snap.inGameplay && this.connected && this.status !== 'lobby') {
@@ -810,7 +931,8 @@ export class RaceStore {
 					completedMask: snap.completedMask,
 					itemsMask: snap.itemsMask,
 					score: snap.score,
-					lives: snap.lives
+					lives: snap.lives,
+					paused: snap.isPaused
 				});
 			}
 		}, 40);
@@ -821,6 +943,9 @@ export class RaceStore {
 				const serverNow = this.nowMs + this.serverClockOffsetMs;
 				if (serverNow >= this.raceStartAt) {
 					this.status = 'racing';
+					if (this.isPaused && this.pauseStartedAtMs === null) {
+						this.pauseStartedAtMs = this.nowMs;
+					}
 				}
 			}
 			this.clockRaf = requestAnimationFrame(tickClock);

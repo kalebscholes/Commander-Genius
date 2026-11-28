@@ -1,7 +1,9 @@
 #include "WebBridge.h"
 #include "CGhostPlayer.h"
 
+#include "engine/core/CBehaviorEngine.h"
 #include "engine/core/CMap.h"
+#include "fileio/CSaveGameController.h"
 #include "graphics/GsGraphics.h"
 #include "graphics/GsSprite.h"
 #include <base/CInput.h>
@@ -10,7 +12,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace
 {
@@ -32,7 +36,9 @@ namespace
         0u,  // scoreboard_seq
         -1,  // last_completed_level
         0u,  // controls_seq
-        0u   // is_paused
+        0u,  // is_paused
+        0u,  // save_load_seq
+        0    // last_save_load_status
     };
 
     struct ControlsCallbackRegistrar
@@ -85,6 +91,17 @@ namespace
 
     bool g_pending_episode_launch = false;
     int g_pending_episode = 0;
+
+    int g_selected_difficulty = static_cast<int>(NORMAL);
+
+    bool g_pending_save_game = false;
+    int g_pending_save_slot = 0;
+    std::string g_pending_save_name;
+
+    bool g_pending_load_game = false;
+    int g_pending_load_slot = 0;
+
+    std::string g_slot_name_buf;
 
     // 128 pixels in CSF coordinates (1 << STC = 16 -> 128 * 16 = 2048)
     constexpr float TELEPORT_SNAP_THRESHOLD_CSF = 2048.0f;
@@ -305,6 +322,72 @@ CG_WEB_EXPORT int32_t get_control_keysym(int command)
     return static_cast<int32_t>(getPresetFallbackKeysym(CInput::getDefaultControlPreset(), command));
 }
 
+CG_WEB_EXPORT void set_game_difficulty(int difficulty)
+{
+    const int clamped = std::clamp(difficulty, static_cast<int>(EASY), static_cast<int>(ELITE));
+    g_selected_difficulty = clamped;
+    gBehaviorEngine.mDifficulty = static_cast<Difficulty>(clamped);
+}
+
+CG_WEB_EXPORT int32_t save_game_slot(int slot, const char* name)
+{
+    if (slot < 1 || slot > gSaveGameController.getMaxNumofSaveSlots())
+        return 0;
+
+    g_pending_save_slot = slot;
+    if (name && name[0] != '\0')
+    {
+        g_pending_save_name = name;
+    }
+    else
+    {
+        g_pending_save_name = "SLOT " + std::to_string(slot);
+    }
+    g_pending_save_game = true;
+    return 1;
+}
+
+CG_WEB_EXPORT int32_t load_game_slot(int slot)
+{
+    if (slot < 1 || slot > gSaveGameController.getMaxNumofSaveSlots())
+        return 0;
+
+    if (!gSaveGameController.hasSaveSlot(slot))
+        return 0;
+
+    g_pending_load_slot = slot;
+    g_pending_load_game = true;
+    return 1;
+}
+
+CG_WEB_EXPORT int32_t has_save_slot(int slot)
+{
+    return gSaveGameController.hasSaveSlot(slot) ? 1 : 0;
+}
+
+CG_WEB_EXPORT int32_t delete_save_slot(int slot)
+{
+    return gSaveGameController.deleteSaveSlot(slot) ? 1 : 0;
+}
+
+CG_WEB_EXPORT const char* get_save_slot_name(int slot)
+{
+    g_slot_name_buf.clear();
+    if (slot < 1 || slot > gSaveGameController.getMaxNumofSaveSlots())
+        return "";
+
+    std::vector<std::string> slots;
+    if (!gSaveGameController.readSlotList(slots))
+        return "";
+
+    const size_t idx = static_cast<size_t>(slot - 1);
+    if (idx < slots.size())
+    {
+        g_slot_name_buf = slots[idx];
+    }
+    return g_slot_name_buf.c_str();
+}
+
 } // extern "C"
 
 namespace WebBridge
@@ -460,6 +543,45 @@ bool consumePendingEpisodeLaunch(int &out_episode)
     g_pending_episode_launch = false;
     out_episode = g_pending_episode;
     return true;
+}
+
+int getSelectedDifficulty()
+{
+    return g_selected_difficulty;
+}
+
+bool consumePendingSaveGame(int &out_slot, std::string &out_name)
+{
+    if (!g_pending_save_game)
+        return false;
+
+    g_pending_save_game = false;
+    out_slot = g_pending_save_slot;
+    out_name = g_pending_save_name;
+    return true;
+}
+
+bool consumePendingLoadGame(int &out_slot)
+{
+    if (!g_pending_load_game)
+        return false;
+
+    g_pending_load_game = false;
+    out_slot = g_pending_load_slot;
+    return true;
+}
+
+void notifySaveLoadEvent(bool is_load, bool success)
+{
+    if (is_load)
+    {
+        g_telemetry.last_save_load_status = success ? 2 : -2;
+    }
+    else
+    {
+        g_telemetry.last_save_load_status = success ? 1 : -1;
+    }
+    g_telemetry.save_load_seq++;
 }
 
 void setPausedState(bool paused)

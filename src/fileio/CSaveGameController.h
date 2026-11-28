@@ -57,6 +57,8 @@ public:
 	void readData(char *buffer, Uint32 size, std::ifstream &StateFile);
 
 	bool Fileexists( int SaveSlot );
+	bool hasSaveSlot( int SaveSlot ) const;
+	bool deleteSaveSlot( int SaveSlot );
     void prepareSaveGameQuick();
     void prepareSaveGame( int SaveSlot, const std::string &Name);
     bool prepareLoadGame(const int SaveSlot );

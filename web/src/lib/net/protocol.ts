@@ -1,10 +1,26 @@
 export type VorticonEpisode = 1 | 2 | 3;
 
+export type GameDifficulty = 1 | 2 | 3 | 4 | 5 | 6;
+
 export type RaceMode = 'full_episode' | 'level_by_level';
 
 export type RaceStatus = 'lobby' | 'countdown' | 'racing' | 'finished';
 
 export type RGBColor = [number, number, number];
+
+export interface HighScoreEntry {
+	id: string;
+	episode: VorticonEpisode;
+	playerName: string;
+	score: number;
+	timeMs: number | null;
+	stagesCleared: number;
+	difficulty: GameDifficulty;
+	raceMode: RaceMode;
+	status: 'finished' | 'gameover';
+	achievedAt: number;
+	roomId?: string;
+}
 
 export interface LevelSplit {
 	timeMs: number;
@@ -47,6 +63,10 @@ export type ClientMessage =
 			episode: VorticonEpisode;
 	  }
 	| {
+			type: 'set_difficulty';
+			difficulty: GameDifficulty;
+	  }
+	| {
 			type: 'set_race_mode';
 			raceMode: RaceMode;
 	  }
@@ -77,6 +97,7 @@ export type ClientMessage =
 			itemsMask: number;
 			score: number;
 			lives: number;
+			paused?: boolean;
 	  };
 
 export type ServerMessage =
@@ -85,6 +106,7 @@ export type ServerMessage =
 			selfId: number;
 			hostId: number;
 			episode: VorticonEpisode;
+			difficulty: GameDifficulty;
 			raceMode: RaceMode;
 			startLevel: number;
 			status: RaceStatus;
@@ -111,6 +133,10 @@ export type ServerMessage =
 			episode: VorticonEpisode;
 	  }
 	| {
+			type: 'difficulty_changed';
+			difficulty: GameDifficulty;
+	  }
+	| {
 			type: 'race_mode_changed';
 			raceMode: RaceMode;
 			startLevel: number;
@@ -123,6 +149,7 @@ export type ServerMessage =
 			type: 'race_start';
 			rngSeed: number;
 			countdownSeconds: number;
+			difficulty: GameDifficulty;
 			raceMode: RaceMode;
 			startLevel: number;
 			serverNow: number;
@@ -150,6 +177,11 @@ export type ServerMessage =
 			lives: number;
 			levelSplits: Record<number, LevelSplit>;
 			finishedMs: number | null;
+	  }
+	| {
+			type: 'highscores_updated';
+			episode: VorticonEpisode;
+			entries: HighScoreEntry[];
 	  }
 	| {
 			type: 'error';

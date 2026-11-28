@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { RaceStore } from '../net/raceStore.svelte';
 	import {
+		DIFFICULTY_META,
 		EP2_CITY_LEVELS,
 		EPISODE_META,
 		countCompletedLevels,
@@ -27,18 +28,23 @@
 <aside class="dos-window splits-panel">
 	<div class="dos-titlebar">
 		<span>LIVE SPLITS HUD</span>
-		<span>{EPISODE_META[store.episode].code}</span>
+		<span>{EPISODE_META[store.episode].code} // {DIFFICULTY_META[store.difficulty].label}</span>
 	</div>
 
 	<div class="dos-body splits-stack">
 		<!-- Synchronized Race Clock -->
-		<div class="clock-box">
+		<div class="clock-box" class:clock-box--paused={store.isPaused}>
 			<div class="clock-label">
-				{store.raceMode === 'level_by_level' ? 'LEVEL-BY-LEVEL' : 'FULL EPISODE'} // START:
-				{formatLevelName(store.episode, store.startLevel)}
+				{store.raceMode === 'level_by_level' ? 'LEVEL-BY-LEVEL' : 'FULL EPISODE'} //
+				<span style="color: {DIFFICULTY_META[store.difficulty].color}">
+					{DIFFICULTY_META[store.difficulty].label}
+				</span>
+				// {formatLevelName(store.episode, store.startLevel)}
 			</div>
 			<div class="clock-value">{formatRaceClock(store.elapsedRaceMs)}</div>
-			{#if store.rngSeed !== null}
+			{#if store.isPaused}
+				<div class="paused-tag">[ TIMER PAUSED — MENU OPEN ]</div>
+			{:else if store.rngSeed !== null}
 				<div class="seed-badge">
 					STATUS: {store.status.toUpperCase()} | SEED: 0x{(store.rngSeed >>> 0)
 						.toString(16)
@@ -114,6 +120,17 @@
 		border: 2px solid var(--ega-lcyan);
 		padding: 10px;
 		text-align: center;
+	}
+
+	.clock-box--paused {
+		border-color: var(--ega-yellow);
+	}
+
+	.paused-tag {
+		margin-top: 4px;
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--ega-yellow);
 	}
 
 	.clock-label {

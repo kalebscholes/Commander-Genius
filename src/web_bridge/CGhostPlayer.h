@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 class CMap;
 
@@ -60,6 +61,11 @@ namespace WebBridge
     bool consumePendingRaceStart(uint32_t &out_seed, int &out_start_level);
     bool consumePendingRaceReset();
     bool consumePendingEpisodeLaunch(int &out_episode);
+
+    int  getSelectedDifficulty();
+    bool consumePendingSaveGame(int &out_slot, std::string &out_name);
+    bool consumePendingLoadGame(int &out_slot);
+    void notifySaveLoadEvent(bool is_load, bool success);
 
     void setPausedState(bool paused);
     void notifyLevelStartFromGame(int level_id);

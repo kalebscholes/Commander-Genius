@@ -263,7 +263,8 @@ void CPlayGameVorticon::pumpEvent(const std::shared_ptr<CEvent> &evPtr)
     // Process Related Events.
     if( std::dynamic_pointer_cast<const SaveGameEvent>(evPtr) )
     {
-        saveXMLGameState();
+        const bool ok = saveXMLGameState();
+        WebBridge::notifySaveLoadEvent(false, ok);
         gInput.flushAll();
     }
     else if( std::dynamic_pointer_cast<const ResetScrollSurface>(evPtr) )
@@ -473,11 +474,19 @@ void CPlayGameVorticon::_ponder(const float deltaT)
 
             if(!m_gameover)
             {
+#ifdef CG_DISABLE_INGAME_HIGHSCORES
+                if(!m_Player.empty())
+                {
+                    WebBridge::notifyScoreboardEvent(0, static_cast<int>(m_Player[0].inventory.score), false);
+                }
+                gEventManager.add(new GMSwitchToPassiveMode());
+#else
                 CHighScores *pHighScores = new CHighScores();
                 pHighScores->init();
                 collectHighScoreInfo(*pHighScores);
                 gEventManager.add(new GMSwitchToPassiveMode());
                 gEventManager.add(new StartInfoSceneEvent( pHighScores ));
+#endif
             }
         }
     }
@@ -517,11 +526,19 @@ void CPlayGameVorticon::_ponder(const float deltaT)
         {
             if( gInput.getPressedAnyCommand() )
             {
+#ifdef CG_DISABLE_INGAME_HIGHSCORES
+                if(!m_Player.empty())
+                {
+                    WebBridge::notifyScoreboardEvent(0, static_cast<int>(m_Player[0].inventory.score), true);
+                }
+                gEventManager.add(new GMSwitchToPassiveMode());
+#else
                 CHighScores *pHighScores = new CHighScores();
                 pHighScores->init();
                 collectHighScoreInfo(*pHighScores);
                 gEventManager.add(new GMSwitchToPassiveMode());
                 gEventManager.add(new StartInfoSceneEvent( pHighScores ));
+#endif
             }
         }
         else // Bitmap must first be created

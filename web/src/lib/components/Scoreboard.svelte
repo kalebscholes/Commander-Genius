@@ -1,15 +1,128 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import type { RaceStore } from '../net/raceStore.svelte';
-	import type { LevelSplit } from '../net/protocol';
+	import type { LevelSplit, PlayerSnapshot } from '../net/protocol';
 	import { formatLevelName, formatRaceClock, rgbToHex } from '../theme/ega';
 
 	interface Props {
 		store: RaceStore;
 	}
 
+	interface StageCelebration {
+		level: number;
+		seq: number;
+	}
+
 	let { store }: Props = $props();
 
 	let expandedIds = $state<Record<number, boolean>>({});
+	let celebrations = $state<Record<number, StageCelebration>>({});
+
+	const prevStagesByPlayer = new Map<number, Set<number>>();
+	const celebrationTimers = new Map<number, ReturnType<typeof setTimeout>>();
+	let trackerInitialized = false;
+	let celebrationSeq = 1;
+
+	function getCompletedStageSet(player: PlayerSnapshot): Set<number> {
+		const stages = new Set<number>();
+		for (const lvlKey of Object.keys(player.levelSplits)) {
+			const lvl = Number(lvlKey);
+			if (lvl >= 1 && lvl <= 16) stages.add(lvl);
+		}
+		for (let lvl = 1; lvl <= 16; lvl++) {
+			if ((player.completedMask & (1 << lvl)) !== 0) {
+				stages.add(lvl);
+			}
+		}
+		return stages;
+	}
+
+	function clearCelebration(playerId: number) {
+		const timer = celebrationTimers.get(playerId);
+		if (timer) {
+			clearTimeout(timer);
+			celebrationTimers.delete(playerId);
+		}
+		if (celebrations[playerId]) {
+			const next = { ...celebrations };
+			delete next[playerId];
+			celebrations = next;
+		}
+	}
+
+	function triggerCelebration(playerId: number, level: number) {
+		const prevTimer = celebrationTimers.get(playerId);
+		if (prevTimer) clearTimeout(prevTimer);
+
+		const seq = celebrationSeq++;
+		celebrations = {
+			...celebrations,
+			[playerId]: { level, seq }
+		};
+
+		const timer = setTimeout(() => {
+			celebrationTimers.delete(playerId);
+			if (celebrations[playerId]?.seq === seq) {
+				const next = { ...celebrations };
+				delete next[playerId];
+				celebrations = next;
+			}
+		}, 2400);
+		celebrationTimers.set(playerId, timer);
+	}
+
+	$effect(() => {
+		const currentPlayers = store.players;
+		const activeIds = new Set(currentPlayers.map((p) => p.playerId));
+
+		// Prune departed players
+		for (const knownId of Array.from(prevStagesByPlayer.keys())) {
+			if (!activeIds.has(knownId)) {
+				prevStagesByPlayer.delete(knownId);
+				clearCelebration(knownId);
+			}
+		}
+
+		for (const p of currentPlayers) {
+			const currentSet = getCompletedStageSet(p);
+			const prevSet = prevStagesByPlayer.get(p.playerId);
+
+			if (!trackerInitialized || !prevSet) {
+				prevStagesByPlayer.set(p.playerId, currentSet);
+				continue;
+			}
+
+			if (currentSet.size < prevSet.size) {
+				// Room reset or stage replay cleared progress
+				prevStagesByPlayer.set(p.playerId, currentSet);
+				clearCelebration(p.playerId);
+				continue;
+			}
+
+			let newestLevel = 0;
+			for (const lvl of currentSet) {
+				if (!prevSet.has(lvl)) {
+					newestLevel = Math.max(newestLevel, lvl);
+				}
+			}
+
+			if (newestLevel > 0) {
+				prevStagesByPlayer.set(p.playerId, currentSet);
+				triggerCelebration(p.playerId, newestLevel);
+			}
+		}
+
+		if (currentPlayers.length > 0) {
+			trackerInitialized = true;
+		}
+	});
+
+	onDestroy(() => {
+		for (const timer of celebrationTimers.values()) {
+			clearTimeout(timer);
+		}
+		celebrationTimers.clear();
+	});
 
 	function formatScore(score: number): string {
 		return Math.max(0, Math.floor(score)).toLocaleString('en-US');
@@ -68,6 +181,7 @@
 						{@const splits = splitEntries(p.levelSplits)}
 						{@const isSelf = p.playerId === store.selfId}
 						{@const isExpanded = Boolean(expandedIds[p.playerId])}
+						{@const celebration = celebrations[p.playerId]}
 						{@const accumMs = store.getAccumulatedTimeMs(p)}
 						{@const totalScore = store.getAccumulatedScore(p)}
 						{@const stageCount = store.getCompletedStageCount(p)}
@@ -77,6 +191,7 @@
 							class="sb-row"
 							class:sb-self={isSelf}
 							class:sb-expanded={isExpanded}
+							class:sb-celebrating={Boolean(celebration)}
 							role="button"
 							tabindex="0"
 							aria-expanded={isExpanded}
@@ -100,6 +215,13 @@
 								<span style="color: {hex}">[■]</span>
 								<span class="ega-text-white">{p.name}</span>
 								<span class="lives-tag">x{Math.max(0, p.lives)}</span>
+								{#if celebration}
+									{#key celebration.seq}
+										<span class="stage-clear-badge" aria-live="polite">
+											★ S{String(celebration.level).padStart(2, '0')} CLEAR!
+										</span>
+									{/key}
+								{/if}
 							</td>
 							<td class="num">
 								{#if accumMs !== null}
@@ -280,6 +402,87 @@
 		margin-left: 4px;
 		font-size: 10px;
 		color: var(--ega-lred);
+	}
+
+	.sb-celebrating td {
+		animation: ega-row-pulse 2.4s steps(2, end) forwards;
+	}
+
+	.stage-clear-badge {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 1px 5px;
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		color: var(--ega-black);
+		background-color: var(--ega-yellow);
+		border: 1px solid var(--ega-white);
+		box-shadow: 2px 2px 0 var(--ega-black);
+		vertical-align: middle;
+		animation: stage-clear-pop 2.4s ease-out forwards;
+	}
+
+	@keyframes ega-row-pulse {
+		0% {
+			background-color: #1f3d1f;
+		}
+		20% {
+			background-color: #3a3200;
+		}
+		40% {
+			background-color: #003a45;
+		}
+		60% {
+			background-color: #1f3d1f;
+		}
+		100% {
+			background-color: transparent;
+		}
+	}
+
+	@keyframes stage-clear-pop {
+		0% {
+			opacity: 0;
+			transform: translateY(4px) scale(0.8);
+			background-color: var(--ega-yellow);
+			color: var(--ega-black);
+		}
+		10% {
+			opacity: 1;
+			transform: translateY(-4px) scale(1.12);
+			background-color: var(--ega-lgreen);
+			color: var(--ega-black);
+		}
+		20% {
+			transform: translateY(0px) scale(1);
+			background-color: var(--ega-yellow);
+			color: var(--ega-black);
+		}
+		32% {
+			transform: translateY(-3px) scale(1.06);
+			background-color: var(--ega-lcyan);
+			color: var(--ega-black);
+		}
+		44% {
+			transform: translateY(0px) scale(1);
+			background-color: var(--ega-lgreen);
+			color: var(--ega-black);
+		}
+		65% {
+			opacity: 1;
+			transform: translateY(0px) scale(1);
+			background-color: var(--ega-yellow);
+			color: var(--ega-black);
+		}
+		85% {
+			opacity: 0.85;
+			transform: translateY(-2px) scale(1);
+		}
+		100% {
+			opacity: 0;
+			transform: translateY(-6px) scale(0.95);
+		}
 	}
 
 	.muted {

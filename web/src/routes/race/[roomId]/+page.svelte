@@ -5,6 +5,7 @@
 	import type { VorticonEpisode } from '#lib/net/protocol';
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
+	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
 	import RaceLobby from '#lib/components/RaceLobby.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
 	import SplitsHud from '#lib/components/SplitsHud.svelte';
@@ -13,6 +14,7 @@
 
 	const store = new RaceStore();
 	let configOpen = $state(false);
+	let highScoresOpen = $state(false);
 
 	const roomId = $derived((page.params.roomId ?? 'KEEN01').toUpperCase());
 
@@ -50,11 +52,20 @@
 	selectedEpisode={store.episode}
 />
 
+<HighScoresModal
+	open={highScoresOpen}
+	onClose={() => (highScoresOpen = false)}
+	initialEpisode={store.episode}
+/>
+
 <div class="race-shell">
 	<header class="dos-window topbar">
 		<div class="dos-titlebar">
 			<span>C:\KEEN\RACE&gt; ROOM: {roomId} <span class="dos-cursor"></span></span>
 			<div class="topbar-actions">
+				<button type="button" class="dos-btn config-btn" onclick={() => (highScoresOpen = true)}>
+					[ HIGH SCORES ]
+				</button>
 				<button type="button" class="dos-btn config-btn" onclick={() => (configOpen = true)}>
 					[ CONFIG / ASSETS ]
 				</button>

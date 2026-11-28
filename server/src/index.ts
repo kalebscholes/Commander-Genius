@@ -1,17 +1,21 @@
 import http from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
+import { HighScoreStore, type HighScoreInput } from "./highScores.js";
+import type { VorticonEpisode } from "./protocol.js";
 import { RaceRoom } from "./room.js";
 
 const HOST = process.env.HOST ?? "0.0.0.0";
 const PORT = Number(process.env.PORT ?? 1999);
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const MAX_PAYLOAD_BYTES = 16 * 1024;
+const MAX_HTTP_BODY_BYTES = 4 * 1024;
 
 interface AliveWebSocket extends WebSocket {
   isAlive?: boolean;
 }
 
 const rooms = new Map<string, RaceRoom>();
+const highScores = new HighScoreStore();
 
 function parseRoomId(pathname: string): string | null {
   const match = pathname.match(/^\/race\/([A-Za-z0-9_-]{1,32})\/?$/);
@@ -22,28 +26,111 @@ function parseRoomId(pathname: string): string | null {
 function getOrCreateRoom(roomId: string): RaceRoom {
   let room = rooms.get(roomId);
   if (!room) {
-    room = new RaceRoom(roomId);
+    room = new RaceRoom(roomId, highScores);
     rooms.set(roomId, room);
   }
   return room;
 }
 
+function sendJson(res: http.ServerResponse, status: number, data: unknown) {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(data));
+}
+
+function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks: Buffer[] = [];
+
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > MAX_HTTP_BODY_BYTES) {
+        reject(new Error("BODY_TOO_LARGE"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on("end", () => {
+      try {
+        const text = Buffer.concat(chunks).toString("utf-8");
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        reject(new Error("INVALID_JSON"));
+      }
+    });
+
+    req.on("error", (err) => reject(err));
+  });
+}
+
 const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  if (req.method === "GET" && req.url?.startsWith("/health")) {
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+
+  if (req.method === "GET" && url.pathname === "/health") {
     let connections = 0;
     for (const room of rooms.values()) {
       connections += room.connectionCount;
     }
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        status: "ok",
-        rooms: rooms.size,
-        connections,
-      })
-    );
+    sendJson(res, 200, {
+      status: "ok",
+      rooms: rooms.size,
+      connections,
+    });
     return;
+  }
+
+  if (url.pathname === "/api/highscores") {
+    if (req.method === "GET") {
+      const epParam = url.searchParams.get("episode");
+      if (epParam !== null) {
+        const epNum = Number(epParam);
+        if (epNum === 1 || epNum === 2 || epNum === 3) {
+          sendJson(res, 200, {
+            episode: epNum,
+            entries: highScores.getEpisodeScores(epNum as VorticonEpisode),
+          });
+          return;
+        }
+        sendJson(res, 400, { error: "INVALID_EPISODE" });
+        return;
+      }
+      sendJson(res, 200, { scores: highScores.getAllScores() });
+      return;
+    }
+
+    if (req.method === "POST") {
+      void readJsonBody(req)
+        .then((payload) => {
+          if (!payload || typeof payload !== "object") {
+            sendJson(res, 400, { error: "INVALID_PAYLOAD" });
+            return;
+          }
+          const result = highScores.record(payload as Partial<HighScoreInput>);
+          if (!result) {
+            sendJson(res, 400, { error: "INVALID_HIGH_SCORE_ENTRY" });
+            return;
+          }
+          sendJson(res, 201, result);
+        })
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : "INVALID_BODY";
+          const code = message === "BODY_TOO_LARGE" ? 413 : 400;
+          sendJson(res, code, { error: message });
+        });
+      return;
+    }
   }
 
   res.writeHead(404, { "Content-Type": "text/plain" });

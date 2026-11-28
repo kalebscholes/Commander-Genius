@@ -12,6 +12,7 @@
 #include "CSaveGameController.h"
 #include "engine/core/CBehaviorEngine.h"
 
+#include <cstdio>
 #include <ctime>
 #include <base/interface/property_tree/property_tree.h>
 #include <base/interface/property_tree/xml_parser.h>
@@ -328,6 +329,44 @@ bool CSaveGameController::Fileexists( int SaveSlot )
 {
     std::string filename = m_savedir + "/cksave"+itoa(SaveSlot)+".ck"+itoa(m_Episode);
     return IsFileAvailable(filename);
+}
+
+bool CSaveGameController::hasSaveSlot( int SaveSlot ) const
+{
+    if (SaveSlot < 1 || SaveSlot > mMaxNumSaves)
+        return false;
+
+    const std::string xmlFile = JoinPaths(m_savedir, "cksave" + itoa(SaveSlot) + ".cx" + itoa(m_Episode));
+    if (IsFileAvailable(xmlFile))
+        return true;
+
+    const std::string legacyFile = JoinPaths(m_savedir, "cksave" + itoa(SaveSlot) + ".ck" + itoa(m_Episode));
+    return IsFileAvailable(legacyFile);
+}
+
+bool CSaveGameController::deleteSaveSlot( int SaveSlot )
+{
+    if (SaveSlot < 1 || SaveSlot > mMaxNumSaves)
+        return false;
+
+    bool removed = false;
+    const std::string xmlRel = JoinPaths(m_savedir, "cksave" + itoa(SaveSlot) + ".cx" + itoa(m_Episode));
+    if (IsFileAvailable(xmlRel))
+    {
+        const std::string xmlFull = GetFullFileName(xmlRel);
+        if (!xmlFull.empty() && std::remove(xmlFull.c_str()) == 0)
+            removed = true;
+    }
+
+    const std::string legacyRel = JoinPaths(m_savedir, "cksave" + itoa(SaveSlot) + ".ck" + itoa(m_Episode));
+    if (IsFileAvailable(legacyRel))
+    {
+        const std::string legacyFull = GetFullFileName(legacyRel);
+        if (!legacyFull.empty() && std::remove(legacyFull.c_str()) == 0)
+            removed = true;
+    }
+
+    return removed;
 }
 
 void CSaveGameController::prepareSaveGameQuick()

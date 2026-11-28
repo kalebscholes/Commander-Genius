@@ -6,10 +6,12 @@
 	import { assetVault } from '#lib/assets/assetVault.svelte';
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
+	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
 
 	let roomInput = $state('');
 	let selectedEpisode = $state<VorticonEpisode>(1);
 	let configOpen = $state(false);
+	let highScoresOpen = $state(false);
 
 	const canCreateSelected = $derived(assetVault.assetsLoaded[selectedEpisode]);
 
@@ -52,11 +54,20 @@
 	selectedEpisode={selectedEpisode}
 />
 
+<HighScoresModal
+	open={highScoresOpen}
+	onClose={() => (highScoresOpen = false)}
+	initialEpisode={selectedEpisode}
+/>
+
 <main class="boot-shell">
 	<div class="dos-window boot-card">
 		<div class="dos-titlebar">
 			<span>COMMANDER GENIUS // VORTICONS GHOST RACE</span>
 			<div class="titlebar-right">
+				<button type="button" class="dos-btn config-btn" onclick={() => (highScoresOpen = true)}>
+					[ HIGH SCORES ]
+				</button>
 				<button type="button" class="dos-btn config-btn" onclick={() => (configOpen = true)}>
 					[ CONFIG ({assetVault.loadedCount}/3 EP) ]
 				</button>

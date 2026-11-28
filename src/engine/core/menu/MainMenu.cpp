@@ -49,6 +49,7 @@ void MainMenu::createGameMenu( const bool openedGamePlay,
 
 	// TODO: Some items are still disabled, because those are not yet implemented in Galaxy
 
+#ifndef CG_DISABLE_INGAME_SAVELOAD
     auto loadButton =
             mpMenuDialog->add( new GameButton( "Load",
                                                new OpenMenuEvent( new CLoadMenu(style) ),
@@ -60,11 +61,13 @@ void MainMenu::createGameMenu( const bool openedGamePlay,
                                                new OpenMenuEvent( new CSaveMenu(style) ),
                                                style ) );
     saveButton->enable(openedGamePlay);
+#endif
 
     mpMenuDialog->add(new GameButton( "Configure",
                                              new OpenMenuEvent( new SettingsMenu(style, engineName) ),
                                              style) );
 
+#ifndef CG_DISABLE_INGAME_HIGHSCORES
     if(style == Style::VORTICON || style == Style::NONE)
     {
         GsButton *highscoreButton = new GameButton( "High Scores",
@@ -74,6 +77,7 @@ void MainMenu::createGameMenu( const bool openedGamePlay,
         mpMenuDialog->add( highscoreButton );
         highscoreButton->enable(true);
     }
+#endif
 
 /*
     {

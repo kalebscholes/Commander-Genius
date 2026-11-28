@@ -2,7 +2,8 @@
 # Usage:
 #   docker build -f Dockerfile.wasm --target wasm-artifacts --output type=local,dest=web/static/wasm .
 # Optional compile-time flags (default OFF):
-#   --build-arg ENABLE_CHEATS=1 --build-arg ENABLE_LOCAL_MULTIPLAYER=1
+#   --build-arg ENABLE_CHEATS=1 --build-arg ENABLE_LOCAL_MULTIPLAYER=1 \
+#   --build-arg ENABLE_LOAD_SAVE=1 --build-arg ENABLE_INGAME_HIGHSCORES=1
 
 FROM emscripten/emsdk:latest AS builder
 
@@ -18,8 +19,12 @@ RUN --mount=type=secret,id=extra_ca,target=/run/secrets/extra_ca \
 
 ARG ENABLE_CHEATS=0
 ARG ENABLE_LOCAL_MULTIPLAYER=0
+ARG ENABLE_LOAD_SAVE=0
+ARG ENABLE_INGAME_HIGHSCORES=0
 ENV ENABLE_CHEATS=${ENABLE_CHEATS}
 ENV ENABLE_LOCAL_MULTIPLAYER=${ENABLE_LOCAL_MULTIPLAYER}
+ENV ENABLE_LOAD_SAVE=${ENABLE_LOAD_SAVE}
+ENV ENABLE_INGAME_HIGHSCORES=${ENABLE_INGAME_HIGHSCORES}
 
 WORKDIR /src
 

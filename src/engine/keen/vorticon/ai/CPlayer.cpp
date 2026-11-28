@@ -765,6 +765,7 @@ void CPlayer::ProcessInput()
     playcontrol[PA_X] = 0;
     playcontrol[PA_Y] = 0;
 
+#ifndef CG_DISABLE_INGAME_SAVELOAD
     // Quicksave
     if(gInput.getHoldedCommand(m_index, IC_QUICKSAVE))
     {
@@ -777,6 +778,7 @@ void CPlayer::ProcessInput()
             gSaveGameController.prepareLoadGameQuick();
         }
     }
+#endif
 
 
     if(playpushed_decreasetimer>0)
