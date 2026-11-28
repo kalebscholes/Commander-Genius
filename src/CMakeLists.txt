@@ -167,6 +167,7 @@ if(EMSCRIPTEN)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/web/static/wasm"
     )
     target_link_options(CGeniusExe PRIVATE
+        "-fwasm-exceptions"
         "-sWASM=1"
         "-sMODULARIZE=1"
         "-sEXPORT_ES6=1"
@@ -180,7 +181,7 @@ if(EMSCRIPTEN)
         "-sUSE_SDL_MIXER=2"
         "-sUSE_SDL_TTF=2"
         "-sUSE_ZLIB=1"
-        "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"ccall\",\"cwrap\",\"HEAP32\",\"HEAPU32\"]"
+        "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"ccall\",\"cwrap\",\"callMain\",\"HEAP32\",\"HEAPU32\"]"
         "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\"]"
         "-lidbfs.js"
     )

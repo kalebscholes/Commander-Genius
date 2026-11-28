@@ -28,14 +28,15 @@ interface EmscriptenFS {
 	readdir(path: string): string[];
 	stat(path: string): { mode: number };
 	unlink(path: string): void;
-	filesystems: {
-		IDBFS: unknown;
+	filesystems?: {
+		IDBFS?: unknown;
 	};
 }
 
 interface CGeniusModule {
 	canvas?: HTMLCanvasElement;
 	FS: EmscriptenFS;
+	IDBFS?: unknown;
 	HEAP32: Int32Array;
 	HEAPU32: Uint32Array;
 	callMain(args?: string[]): void;
@@ -161,7 +162,11 @@ export class KeenWasmBridge {
 		FS.mkdirTree('/keen/games/keen3');
 
 		try {
-			FS.mount(FS.filesystems.IDBFS, {}, '/keen');
+			const idbfs = mod.IDBFS ?? FS.filesystems?.IDBFS;
+			if (!idbfs) {
+				throw new Error('IDBFS filesystem not exported on module');
+			}
+			FS.mount(idbfs, {}, '/keen');
 			this.idbfsMounted = true;
 			await new Promise<void>((resolve) => {
 				FS.syncfs(true, (err) => {

@@ -15,8 +15,8 @@ if(EMSCRIPTEN)
     set(SDL2 ON CACHE BOOL "Use SDL2" FORCE)
 
     set(EM_PORT_FLAGS "-sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sSDL2_IMAGE_FORMATS=[\"png\",\"bmp\"] -sUSE_SDL_MIXER=2 -sUSE_SDL_TTF=2 -sUSE_ZLIB=1")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${EM_PORT_FLAGS}")
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${EM_PORT_FLAGS}")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${EM_PORT_FLAGS} -fwasm-exceptions")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${EM_PORT_FLAGS} -fwasm-exceptions")
 endif()
 
 IF(WIN32)

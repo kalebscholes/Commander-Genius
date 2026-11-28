@@ -6,6 +6,15 @@ FROM emscripten/emsdk:latest AS builder
 
 WORKDIR /src
 
+# Pre-build Emscripten ports before parallel CMake compilation to avoid cache lock races
+RUN --mount=type=secret,id=extra_ca,target=/run/secrets/extra_ca \
+    if [ -s /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi && \
+    embuilder build freetype harfbuzz && \
+    echo "int main(){return 0;}" | em++ -x c++ - -fwasm-exceptions \
+        -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sSDL2_IMAGE_FORMATS='["png","bmp"]' \
+        -sUSE_SDL_MIXER=2 -sUSE_SDL_TTF=2 -sUSE_ZLIB=1 -o /tmp/ports_warmup.js && \
+    rm -f /tmp/ports_warmup.*
+
 # Copy build configuration and source trees
 COPY CMakeLists.txt package.cmake get_version.sh version.h changelog.txt README.md LICENSE COPYRIGHT ./
 COPY debian ./debian
