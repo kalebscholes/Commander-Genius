@@ -692,6 +692,7 @@ void CPlayGameGalaxy::ponder(const float deltaT)
 
     if(blockGamePlay) return;
 
+#ifndef CG_DISABLE_CHEATS
     // Cheat Codes
     auto &cheat = gBehaviorEngine.mCheatmode;
     if( gInput.getHoldedKey(KF10) )
@@ -747,6 +748,7 @@ void CPlayGameGalaxy::ponder(const float deltaT)
 
        cheat.items = false;
     }
+#endif // CG_DISABLE_CHEATS
 
 }
 

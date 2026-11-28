@@ -81,6 +81,7 @@ GameMenu( GsRect<float>(0.25f, 0.24f, 0.5f, 0.40f),
                                              new OpenMenuEvent( new OverlaySettings(style) ),
                                              style ) );
 
+#ifndef CG_DISABLE_CHEATS
     if(style != Style::NONE)
     {
 
@@ -89,6 +90,7 @@ GameMenu( GsRect<float>(0.25f, 0.24f, 0.5f, 0.40f),
                                                  style ) );
 
     }
+#endif
 
 
     setMenuLabel("CONFIGMENULABEL");

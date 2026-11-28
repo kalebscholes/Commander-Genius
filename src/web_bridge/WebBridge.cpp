@@ -23,7 +23,13 @@ namespace
         0u,  // completed_levels_mask
         0u,  // items_mask
         0,   // countdown_ms_remaining
-        0u   // in_gameplay
+        0u,  // in_gameplay
+        0u,  // level_start_seq
+        0,   // level_start_target
+        0,   // score
+        3,   // lives
+        0u,  // scoreboard_seq
+        -1   // last_completed_level
     };
 
     struct GhostAppearance
@@ -39,6 +45,7 @@ namespace
 
     bool g_pending_race_start = false;
     uint32_t g_pending_rng_seed = 0;
+    int g_pending_start_level = 0;
 
     bool g_pending_episode_launch = false;
     int g_pending_episode = 0;
@@ -143,6 +150,16 @@ CG_WEB_EXPORT uint32_t get_keen_items_mask()
     return g_telemetry.items_mask;
 }
 
+CG_WEB_EXPORT int32_t get_keen_score()
+{
+    return g_telemetry.score;
+}
+
+CG_WEB_EXPORT int32_t get_keen_lives()
+{
+    return g_telemetry.lives;
+}
+
 CG_WEB_EXPORT void update_remote_ghost(int player_id, int level_id,
                                        int x, int y,
                                        int sprite_frame, int direction)
@@ -188,12 +205,24 @@ CG_WEB_EXPORT void clear_all_remote_ghosts()
     g_ghosts.clear();
 }
 
-CG_WEB_EXPORT void start_race_countdown(int seconds, uint32_t rng_seed)
+CG_WEB_EXPORT void start_race_at_level(int seconds, uint32_t rng_seed, int start_level)
 {
     std::srand(rng_seed);
     g_telemetry.countdown_ms_remaining = std::max(0, seconds) * 1000;
     g_pending_rng_seed = rng_seed;
+    g_pending_start_level = std::clamp(start_level, 0, 16);
     g_pending_race_start = true;
+}
+
+CG_WEB_EXPORT void start_race_countdown(int seconds, uint32_t rng_seed)
+{
+    start_race_at_level(seconds, rng_seed, 0);
+}
+
+CG_WEB_EXPORT void freeze_for_countdown(int seconds, uint32_t rng_seed)
+{
+    std::srand(rng_seed);
+    g_telemetry.countdown_ms_remaining = std::max(0, seconds) * 1000;
 }
 
 CG_WEB_EXPORT void launch_vorticon_episode(int episode)
@@ -218,6 +247,8 @@ void publishLocalState(int episode,
                        int direction,
                        uint32_t completed_levels_mask,
                        uint32_t items_mask,
+                       int score,
+                       int lives,
                        bool in_gameplay)
 {
     g_telemetry.episode = episode;
@@ -228,6 +259,8 @@ void publishLocalState(int episode,
     g_telemetry.direction = direction;
     g_telemetry.completed_levels_mask = completed_levels_mask;
     g_telemetry.items_mask = items_mask;
+    g_telemetry.score = score;
+    g_telemetry.lives = lives;
     g_telemetry.in_gameplay = in_gameplay ? 1u : 0u;
 }
 
@@ -322,13 +355,14 @@ void drawGhosts(const std::shared_ptr<CMap> &map, int local_level_id)
     }
 }
 
-bool consumePendingRaceStart(uint32_t &out_seed)
+bool consumePendingRaceStart(uint32_t &out_seed, int &out_start_level)
 {
     if (!g_pending_race_start)
         return false;
 
     g_pending_race_start = false;
     out_seed = g_pending_rng_seed;
+    out_start_level = g_pending_start_level;
     return true;
 }
 
@@ -340,6 +374,23 @@ bool consumePendingEpisodeLaunch(int &out_episode)
     g_pending_episode_launch = false;
     out_episode = g_pending_episode;
     return true;
+}
+
+void notifyLevelStartFromGame(int level_id)
+{
+    g_telemetry.level_start_target = std::clamp(level_id, 0, 16);
+    g_telemetry.level_start_seq++;
+}
+
+void notifyScoreboardEvent(int completed_level, int score, bool is_game_over)
+{
+    g_telemetry.score = score;
+    g_telemetry.last_completed_level = completed_level;
+    if (is_game_over)
+    {
+        g_telemetry.items_mask |= (1u << 5);
+    }
+    g_telemetry.scoreboard_seq++;
 }
 
 } // namespace WebBridge

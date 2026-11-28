@@ -16,6 +16,7 @@
 #include "engine/core/VGamepads/vgamepadsimple.h"
 #include "../ai/CTeleporter.h"
 #include "../ai/CMessie.h"
+#include "web_bridge/CGhostPlayer.h"
 
 const int LVLS_SHIP = 20;
 
@@ -89,6 +90,7 @@ void CPlayGameVorticon::processOnWorldMap()
 							m_checkpointset = true;
 							cleanup();
 							init();
+							WebBridge::notifyLevelStartFromGame(m_Level);
 
                             gEffectController.setupEffect(pColorMergeFX);
 						}

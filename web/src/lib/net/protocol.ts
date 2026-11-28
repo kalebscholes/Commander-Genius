@@ -1,8 +1,15 @@
 export type VorticonEpisode = 1 | 2 | 3;
 
+export type RaceMode = 'full_episode' | 'level_by_level';
+
 export type RaceStatus = 'lobby' | 'countdown' | 'racing' | 'finished';
 
 export type RGBColor = [number, number, number];
+
+export interface LevelSplit {
+	timeMs: number;
+	score: number;
+}
 
 export interface PlayerSnapshot {
 	playerId: number;
@@ -14,6 +21,9 @@ export interface PlayerSnapshot {
 	levelId: number;
 	completedMask: number;
 	itemsMask: number;
+	score: number;
+	lives: number;
+	levelSplits: Record<number, LevelSplit>;
 	finishedMs: number | null;
 }
 
@@ -35,12 +45,21 @@ export type ClientMessage =
 			episode: VorticonEpisode;
 	  }
 	| {
+			type: 'set_race_mode';
+			raceMode: RaceMode;
+	  }
+	| {
+			type: 'set_start_level';
+			startLevel: number;
+	  }
+	| {
 			type: 'set_ready';
 			ready: boolean;
 	  }
 	| {
 			type: 'start_race';
 			countdownSeconds?: number;
+			startLevel?: number;
 	  }
 	| {
 			type: 'reset_race';
@@ -54,6 +73,8 @@ export type ClientMessage =
 			direction: number;
 			completedMask: number;
 			itemsMask: number;
+			score: number;
+			lives: number;
 	  };
 
 export type ServerMessage =
@@ -62,6 +83,8 @@ export type ServerMessage =
 			selfId: number;
 			hostId: number;
 			episode: VorticonEpisode;
+			raceMode: RaceMode;
+			startLevel: number;
 			status: RaceStatus;
 			raceStartAt: number | null;
 			rngSeed: number | null;
@@ -86,9 +109,20 @@ export type ServerMessage =
 			episode: VorticonEpisode;
 	  }
 	| {
+			type: 'race_mode_changed';
+			raceMode: RaceMode;
+			startLevel: number;
+	  }
+	| {
+			type: 'start_level_changed';
+			startLevel: number;
+	  }
+	| {
 			type: 'race_start';
 			rngSeed: number;
 			countdownSeconds: number;
+			raceMode: RaceMode;
+			startLevel: number;
 			serverNow: number;
 			raceStartAt: number;
 	  }
@@ -110,6 +144,9 @@ export type ServerMessage =
 			levelId: number;
 			completedMask: number;
 			itemsMask: number;
+			score: number;
+			lives: number;
+			levelSplits: Record<number, LevelSplit>;
 			finishedMs: number | null;
 	  }
 	| {

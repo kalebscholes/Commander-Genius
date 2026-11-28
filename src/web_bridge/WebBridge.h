@@ -15,16 +15,22 @@
  */
 struct KeenTelemetry
 {
-    int32_t  episode;                // 1..3 when in Vorticons, 0 otherwise
-    int32_t  level_id;               // 0 = World Map, 1..16 = level, -1 = menu/inactive
-    int32_t  x_pos;                  // Local Keen CSF fixed-point X
-    int32_t  y_pos;                  // Local Keen CSF fixed-point Y
-    int32_t  sprite_frame;           // Local Keen mSpriteIdx
-    int32_t  direction;              // -1 = LEFT, 1 = RIGHT, -2 = UP, 2 = DOWN
-    uint32_t completed_levels_mask;  // Bit k = mpLevelCompleted[k] (levels 1..16)
-    uint32_t items_mask;             // Ep1: bit0=JOY, bit1=BAT, bit2=VAC, bit3=WHS; bit4=FINISHED
-    int32_t  countdown_ms_remaining; // >0 while movement is frozen for race countdown
-    uint32_t in_gameplay;            // 1 when inside CPlayGameVorticon, 0 otherwise
+    int32_t  episode;                // +0: 1..3 when in Vorticons, 0 otherwise
+    int32_t  level_id;               // +1: 0 = World Map, 1..16 = level, -1 = menu/inactive
+    int32_t  x_pos;                  // +2: Local Keen CSF fixed-point X
+    int32_t  y_pos;                  // +3: Local Keen CSF fixed-point Y
+    int32_t  sprite_frame;           // +4: Local Keen mSpriteIdx
+    int32_t  direction;              // +5: -1 = LEFT, 1 = RIGHT, -2 = UP, 2 = DOWN
+    uint32_t completed_levels_mask;  // +6: Bit k = mpLevelCompleted[k] (levels 1..16)
+    uint32_t items_mask;             // +7: Ep1: bit0=JOY, bit1=BAT, bit2=VAC, bit3=WHS; bit4=FINISHED; bit5=GAME_OVER
+    int32_t  countdown_ms_remaining; // +8: >0 while movement is frozen for race countdown
+    uint32_t in_gameplay;            // +9: 1 when inside CPlayGameVorticon, 0 otherwise
+    uint32_t level_start_seq;        // +10: Increments when C++ enters a starting level/new game
+    int32_t  level_start_target;     // +11: 0 = World Map, 1..16 = stage
+    int32_t  score;                  // +12: Local Keen current score (inventory.score)
+    int32_t  lives;                  // +13: Local Keen current lives (inventory.lives)
+    uint32_t scoreboard_seq;         // +14: Increments on level completion or collectHighScoreInfo
+    int32_t  last_completed_level;   // +15: 1..16 on stage clear, 0 on episode finish/gameover
 };
 
 extern "C" {
@@ -38,6 +44,8 @@ CG_WEB_EXPORT int32_t  get_keen_sprite_frame();
 CG_WEB_EXPORT int32_t  get_keen_direction();
 CG_WEB_EXPORT uint32_t get_keen_completed_levels_mask();
 CG_WEB_EXPORT uint32_t get_keen_items_mask();
+CG_WEB_EXPORT int32_t  get_keen_score();
+CG_WEB_EXPORT int32_t  get_keen_lives();
 
 // Ghost Ingestion (JS -> C++)
 CG_WEB_EXPORT void update_remote_ghost(int player_id, int level_id,
@@ -50,6 +58,8 @@ CG_WEB_EXPORT void clear_all_remote_ghosts();
 
 // Race Control (JS -> C++)
 CG_WEB_EXPORT void start_race_countdown(int seconds, uint32_t rng_seed);
+CG_WEB_EXPORT void start_race_at_level(int seconds, uint32_t rng_seed, int start_level);
+CG_WEB_EXPORT void freeze_for_countdown(int seconds, uint32_t rng_seed);
 CG_WEB_EXPORT void launch_vorticon_episode(int episode);
 
 } // extern "C"

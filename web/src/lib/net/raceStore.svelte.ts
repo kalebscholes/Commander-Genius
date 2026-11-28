@@ -3,11 +3,13 @@ import type {
 	ClientMessage,
 	PlayerSnapshot,
 	RGBColor,
+	RaceMode,
 	RaceStatus,
 	ServerMessage,
 	VorticonEpisode
 } from './protocol';
 import { KeenWasmBridge, type DetectedEpisodes, type TelemetrySnapshot } from '../wasm/keenBridge';
+import { countCompletedLevels } from '../theme/ega';
 
 const DEFAULT_WS_BASE_URL: string | undefined =
 	typeof window !== 'undefined' ? import.meta.env.VITE_WS_URL || undefined : undefined;
@@ -33,6 +35,8 @@ export class RaceStore {
 	selfId = $state(0);
 	hostId = $state(0);
 	episode = $state<VorticonEpisode>(1);
+	raceMode = $state<RaceMode>('full_episode');
+	startLevel = $state(0);
 	status = $state<RaceStatus>('lobby');
 	rngSeed = $state<number | null>(null);
 	raceStartAt = $state<number | null>(null);
@@ -53,6 +57,10 @@ export class RaceStore {
 	readonly nonFatalErrors = $derived(this.errors.filter((e) => !e.fatal));
 	readonly isHost = $derived(this.selfId !== 0 && this.selfId === this.hostId);
 	readonly selfPlayer = $derived(this.players.find((p) => p.playerId === this.selfId) ?? null);
+	readonly readyCount = $derived(this.players.filter((p) => p.ready).length);
+	readonly allPlayersReady = $derived(
+		this.players.length > 0 && this.players.every((p) => p.ready)
+	);
 	readonly hasEpisodeAssets = $derived(this.assetsLoaded[this.episode]);
 	readonly countdownRemainingMs = $derived.by(() => {
 		if (this.status !== 'countdown' || this.raceStartAt === null) return 0;
@@ -65,11 +73,31 @@ export class RaceStore {
 		const serverNow = this.nowMs + this.serverClockOffsetMs;
 		return Math.max(0, serverNow - this.raceStartAt);
 	});
+	readonly rankedScoreboard = $derived.by(() => {
+		return [...this.players].sort((a, b) => {
+			// Finished racers rank above unfinished (fastest time first)
+			if (a.finishedMs !== null && b.finishedMs !== null) {
+				if (a.finishedMs !== b.finishedMs) return a.finishedMs - b.finishedMs;
+			} else if (a.finishedMs !== null) {
+				return -1;
+			} else if (b.finishedMs !== null) {
+				return 1;
+			}
+			// Then most stages cleared
+			const stagesDiff =
+				countCompletedLevels(b.completedMask) - countCompletedLevels(a.completedMask);
+			if (stagesDiff !== 0) return stagesDiff;
+			// Then highest score
+			if (b.score !== a.score) return b.score - a.score;
+			return a.playerId - b.playerId;
+		});
+	});
 
 	readonly bridge = new KeenWasmBridge();
 
 	private nextErrorId = 1;
 	private lastCanvas: HTMLCanvasElement | null = null;
+	private lastLevelStartSeq = 0;
 	private socket: RaceSocket | null = null;
 	private telemetryTimer: ReturnType<typeof setInterval> | null = null;
 	private clockRaf: number | null = null;
@@ -245,19 +273,63 @@ export class RaceStore {
 		this.send({ type: 'set_episode', episode: ep });
 	}
 
+	setRaceMode(mode: RaceMode) {
+		if (!this.isHost) return;
+		this.raceMode = mode;
+		if (mode === 'level_by_level' && this.startLevel < 1) {
+			this.startLevel = 1;
+		} else if (mode === 'full_episode') {
+			this.startLevel = 0;
+		}
+		this.send({ type: 'set_race_mode', raceMode: mode });
+	}
+
+	setStartLevel(level: number) {
+		if (!this.isHost) return;
+		const min = this.raceMode === 'level_by_level' ? 1 : 0;
+		const clamped = Math.max(min, Math.min(16, Math.round(level)));
+		this.startLevel = clamped;
+		this.send({ type: 'set_start_level', startLevel: clamped });
+	}
+
 	toggleReady() {
 		const next = !(this.selfPlayer?.ready ?? false);
 		this.send({ type: 'set_ready', ready: next });
 	}
 
-	startRace(countdownSeconds = 3) {
+	startRace(countdownSeconds = 3, overrideStartLevel?: number) {
 		if (!this.isHost) return;
-		this.send({ type: 'start_race', countdownSeconds });
+		if (!this.allPlayersReady) {
+			const unreadyNames = this.players
+				.filter((p) => !p.ready)
+				.map((p) => p.name)
+				.join(', ');
+			this.pushError(
+				'SYS',
+				'WARN_NOT_READY',
+				`ALL RACERS MUST BE READY BEFORE STARTING (WAITING: ${unreadyNames || 'NONE'})`
+			);
+			return;
+		}
+		this.send({
+			type: 'start_race',
+			countdownSeconds,
+			startLevel: overrideStartLevel ?? this.startLevel
+		});
 	}
 
 	resetRace() {
 		if (!this.isHost) return;
 		this.send({ type: 'reset_race' });
+	}
+
+	private triggerLocalCountdown(seconds: number) {
+		const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
+		this.rngSeed = seed;
+		this.serverClockOffsetMs = 0;
+		this.raceStartAt = Date.now() + seconds * 1000;
+		this.status = 'countdown';
+		this.bridge.freezeForCountdown(seconds, seed);
 	}
 
 	private handleMessage(raw: string) {
@@ -273,6 +345,8 @@ export class RaceStore {
 				this.selfId = msg.selfId;
 				this.hostId = msg.hostId;
 				this.episode = msg.episode;
+				this.raceMode = msg.raceMode;
+				this.startLevel = msg.startLevel;
 				this.status = msg.status;
 				this.raceStartAt = msg.raceStartAt;
 				this.rngSeed = msg.rngSeed;
@@ -345,16 +419,33 @@ export class RaceStore {
 				break;
 			}
 
+			case 'race_mode_changed': {
+				this.raceMode = msg.raceMode;
+				this.startLevel = msg.startLevel;
+				break;
+			}
+
+			case 'start_level_changed': {
+				this.startLevel = msg.startLevel;
+				break;
+			}
+
 			case 'race_start': {
 				this.serverClockOffsetMs = msg.serverNow - Date.now();
 				this.rngSeed = msg.rngSeed;
+				this.raceMode = msg.raceMode;
+				this.startLevel = msg.startLevel;
 				this.raceStartAt = msg.raceStartAt;
 				this.status = 'countdown';
 				this.players = this.players.map((p) => ({
 					...p,
-					levelId: 0,
+					ready: false,
+					levelId: msg.startLevel,
 					completedMask: 0,
 					itemsMask: 0,
+					score: 0,
+					lives: 3,
+					levelSplits: {},
 					finishedMs: null
 				}));
 
@@ -362,7 +453,7 @@ export class RaceStore {
 					this.launchEngine();
 				}
 				this.bridge.clearAllGhosts();
-				this.bridge.startRaceCountdown(msg.countdownSeconds, msg.rngSeed);
+				this.bridge.startRaceAtLevel(msg.countdownSeconds, msg.rngSeed, msg.startLevel);
 				break;
 			}
 
@@ -376,6 +467,9 @@ export class RaceStore {
 					levelId: -1,
 					completedMask: 0,
 					itemsMask: 0,
+					score: 0,
+					lives: 3,
+					levelSplits: {},
 					finishedMs: null
 				}));
 				this.bridge.clearAllGhosts();
@@ -403,6 +497,9 @@ export class RaceStore {
 								levelId: msg.levelId,
 								completedMask: msg.completedMask,
 								itemsMask: msg.itemsMask,
+								score: msg.score,
+								lives: msg.lives,
+								levelSplits: msg.levelSplits,
 								finishedMs: msg.finishedMs
 							}
 						: p
@@ -417,6 +514,39 @@ export class RaceStore {
 		}
 	}
 
+	private handleInGameLevelStart(targetLevel: number) {
+		// In level_by_level mode, entering any stage (1..16) initiates a countdown.
+		// In full_episode mode, starting a game/level while in lobby initiates a countdown,
+		// while mid-race transitions remain uninterrupted.
+		const shouldCountdown =
+			(this.raceMode === 'level_by_level' && targetLevel >= 1) ||
+			(this.raceMode === 'full_episode' && this.status === 'lobby');
+
+		if (!shouldCountdown) return;
+
+		if (this.connected) {
+			if (this.isHost) {
+				this.startRace(3, targetLevel);
+			} else if (this.status === 'lobby') {
+				const unreadyNames = this.players
+					.filter((p) => !p.ready)
+					.map((p) => p.name)
+					.join(', ');
+				this.pushError(
+					'NET',
+					'WARN_NOT_READY',
+					this.allPlayersReady
+						? 'ALL RACERS READY — WAITING FOR HOST TO START RACE'
+						: `ALL RACERS MUST BE READY BEFORE STARTING (WAITING: ${unreadyNames || 'NONE'})`
+				);
+			} else {
+				this.triggerLocalCountdown(3);
+			}
+		} else {
+			this.triggerLocalCountdown(3);
+		}
+	}
+
 	private startLoops() {
 		// 25 Hz (40ms) telemetry poll & broadcast
 		this.telemetryTimer = setInterval(() => {
@@ -424,6 +554,11 @@ export class RaceStore {
 			const snap = this.bridge.readTelemetry();
 			if (!snap) return;
 			this.localTelemetry = snap;
+
+			if (snap.levelStartSeq !== this.lastLevelStartSeq) {
+				this.lastLevelStartSeq = snap.levelStartSeq;
+				this.handleInGameLevelStart(snap.levelStartTarget);
+			}
 
 			if (snap.inGameplay && this.connected) {
 				this.send({
@@ -434,7 +569,9 @@ export class RaceStore {
 					spriteFrame: snap.spriteFrame,
 					direction: snap.direction,
 					completedMask: snap.completedMask,
-					itemsMask: snap.itemsMask
+					itemsMask: snap.itemsMask,
+					score: snap.score,
+					lives: snap.lives
 				});
 			}
 		}, 40);

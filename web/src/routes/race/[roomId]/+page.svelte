@@ -7,6 +7,7 @@
 	import RaceLobby from '#lib/components/RaceLobby.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
 	import SplitsHud from '#lib/components/SplitsHud.svelte';
+	import Scoreboard from '#lib/components/Scoreboard.svelte';
 	import DosErrorModal from '#lib/components/DosErrorModal.svelte';
 
 	const store = new RaceStore();
@@ -54,6 +55,7 @@
 		<div class="main-col">
 			<AssetDropzone {store} />
 			<GameCanvas {store} />
+			<Scoreboard {store} />
 		</div>
 
 		<div class="side-col">

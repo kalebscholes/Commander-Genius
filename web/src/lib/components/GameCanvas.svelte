@@ -72,9 +72,13 @@
 								<p class="ega-text-yellow">
 									DROP EPISODE {store.episode} FILES ABOVE TO BOOT COMMANDER GENIUS.
 								</p>
+							{:else if store.connected && !store.allPlayersReady}
+								<p class="ega-text-yellow">
+									ASSETS LOADED. ALL RACERS MUST PRESS [ F5 - READY UP ] ({store.readyCount}/{store.players.length} READY).
+								</p>
 							{:else}
 								<p class="ega-text-green">
-									ASSETS READY. CLICK [ BOOT KEEN{store.episode}.EXE ] OR [ F10 - START RACE ].
+									{store.connected ? 'ALL RACERS READY.' : 'ASSETS READY.'} CLICK [ BOOT KEEN{store.episode}.EXE ] OR [ F10 - START RACE ].
 								</p>
 							{/if}
 						</div>

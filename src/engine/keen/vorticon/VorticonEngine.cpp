@@ -65,10 +65,16 @@ mEp(ep)
 {}
 
 
+namespace
+{
+    bool g_bridge_initiated_playgame = false;
+}
+
 void VorticonEngine::ponder(const float deltaT)
 {
     uint32_t raceSeed = 0;
-    if(WebBridge::consumePendingRaceStart(raceSeed))
+    int startLevel = 0;
+    if(WebBridge::consumePendingRaceStart(raceSeed, startLevel))
     {
         std::srand(raceSeed);
         mpInfoScene = nullptr;
@@ -77,7 +83,9 @@ void VorticonEngine::ponder(const float deltaT)
         gMenuController.clearMenuStack();
         gBehaviorEngine.setNumPlayers(1);
         gBehaviorEngine.mDifficulty = NORMAL;
-        gEventManager.add( new GMSwitchToPlayGameMode(mEp, mDataPath, WORLD_MAP_LEVEL_VORTICON) );
+        const int targetLevel = (startLevel >= 1 && startLevel <= 16) ? startLevel : WORLD_MAP_LEVEL_VORTICON;
+        g_bridge_initiated_playgame = true;
+        gEventManager.add( new GMSwitchToPlayGameMode(mEp, mDataPath, targetLevel) );
     }
 
     if( mpInfoScene )
@@ -303,6 +311,9 @@ void VorticonEngine::pumpEvent(const std::shared_ptr<CEvent> &evPtr)
     else if( const auto pPlayGame = std::dynamic_pointer_cast<const GMSwitchToPlayGameMode>(evPtr) )
     {
         const GMSwitchToPlayGameMode &playGame = *pPlayGame;
+        const bool fromBridge = g_bridge_initiated_playgame;
+        g_bridge_initiated_playgame = false;
+
         mpScene.reset( new CPlayGameVorticon(playGame.m_startlevel) );
 
         if(!gEventManager.empty())
@@ -315,6 +326,13 @@ void VorticonEngine::pumpEvent(const std::shared_ptr<CEvent> &evPtr)
         mOpenedGamePlay = true;
         gBehaviorEngine.setPause(false);
         gEventManager.add( new CloseAllMenusEvent() );
+
+        if(!fromBridge)
+        {
+            const int mappedLevel =
+                (playGame.m_startlevel >= 1 && playGame.m_startlevel <= 16) ? playGame.m_startlevel : 0;
+            WebBridge::notifyLevelStartFromGame(mappedLevel);
+        }
     }
     else if( std::dynamic_pointer_cast<const GMSwitchToPassiveMode>(evPtr) )
     {

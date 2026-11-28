@@ -1,19 +1,27 @@
 # Multi-stage Dockerfile for building Commander Genius WebAssembly (cgenius.js + cgenius.wasm)
 # Usage:
 #   docker build -f Dockerfile.wasm --target wasm-artifacts --output type=local,dest=web/static/wasm .
+# Optional compile-time flags (default OFF):
+#   --build-arg ENABLE_CHEATS=1 --build-arg ENABLE_LOCAL_MULTIPLAYER=1
 
 FROM emscripten/emsdk:latest AS builder
 
-WORKDIR /src
-
-# Pre-build Emscripten ports before parallel CMake compilation to avoid cache lock races
+# Pre-build and cache Emscripten ports in a dedicated layer (prevents parallel cache-lock races)
 RUN --mount=type=secret,id=extra_ca,target=/run/secrets/extra_ca \
     if [ -s /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi && \
-    embuilder build freetype harfbuzz && \
-    echo "int main(){return 0;}" | em++ -x c++ - -fwasm-exceptions \
-        -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sSDL2_IMAGE_FORMATS='["png","bmp"]' \
-        -sUSE_SDL_MIXER=2 -sUSE_SDL_TTF=2 -sUSE_ZLIB=1 -o /tmp/ports_warmup.js && \
-    rm -f /tmp/ports_warmup.*
+    embuilder build zlib libpng freetype harfbuzz sdl2 sdl2_image sdl2_mixer sdl2_ttf && \
+    printf 'int main(){return 0;}\n' > /tmp/warm.cpp && \
+    em++ /tmp/warm.cpp -o /tmp/warm.js \
+      -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 '-sSDL2_IMAGE_FORMATS=["png","bmp"]' \
+      -sUSE_SDL_MIXER=2 -sUSE_SDL_TTF=2 -sUSE_ZLIB=1 -fwasm-exceptions && \
+    rm -f /tmp/warm.cpp /tmp/warm.js /tmp/warm.wasm
+
+ARG ENABLE_CHEATS=0
+ARG ENABLE_LOCAL_MULTIPLAYER=0
+ENV ENABLE_CHEATS=${ENABLE_CHEATS}
+ENV ENABLE_LOCAL_MULTIPLAYER=${ENABLE_LOCAL_MULTIPLAYER}
+
+WORKDIR /src
 
 # Copy build configuration and source trees
 COPY CMakeLists.txt package.cmake get_version.sh version.h changelog.txt README.md LICENSE COPYRIGHT ./
@@ -23,7 +31,7 @@ COPY scripts ./scripts
 COPY GsKit ./GsKit
 COPY src ./src
 
-# Pre-build Emscripten SDL2 ports & configure/compile CGeniusExe
+# Configure and compile CGeniusExe to /src/web/static/wasm/{cgenius.js,cgenius.wasm}
 RUN --mount=type=secret,id=extra_ca,target=/run/secrets/extra_ca \
     if [ -s /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi && \
     mkdir -p /src/web/static/wasm && \

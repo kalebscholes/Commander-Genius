@@ -4,6 +4,30 @@ cmake_minimum_required(VERSION 3.28)
 
 Project(CommanderGenius)
 
+# Compile-time feature flags controlled via environment variables or -D options (disabled by default)
+set(_DEFAULT_ENABLE_CHEATS OFF)
+if(DEFINED ENV{ENABLE_CHEATS} AND "$ENV{ENABLE_CHEATS}" MATCHES "^(1|ON|TRUE|true|YES|yes)$")
+    set(_DEFAULT_ENABLE_CHEATS ON)
+endif()
+option(ENABLE_CHEATS "Enable in-game cheats menu and cheat hotkeys" ${_DEFAULT_ENABLE_CHEATS})
+
+set(_DEFAULT_ENABLE_LOCAL_MULTIPLAYER OFF)
+if(DEFINED ENV{ENABLE_LOCAL_MULTIPLAYER} AND "$ENV{ENABLE_LOCAL_MULTIPLAYER}" MATCHES "^(1|ON|TRUE|true|YES|yes)$")
+    set(_DEFAULT_ENABLE_LOCAL_MULTIPLAYER ON)
+endif()
+option(ENABLE_LOCAL_MULTIPLAYER "Enable local split-player menus in-engine" ${_DEFAULT_ENABLE_LOCAL_MULTIPLAYER})
+
+message(STATUS "ENABLE_CHEATS = ${ENABLE_CHEATS}")
+message(STATUS "ENABLE_LOCAL_MULTIPLAYER = ${ENABLE_LOCAL_MULTIPLAYER}")
+
+if(NOT ENABLE_CHEATS)
+    add_definitions(-DCG_DISABLE_CHEATS)
+endif()
+
+if(NOT ENABLE_LOCAL_MULTIPLAYER)
+    add_definitions(-DSINGLEPLAYER)
+endif()
+
 if(EMSCRIPTEN)
     set(DOWNLOADER OFF CACHE BOOL "Disable curl downloader for WASM" FORCE)
     set(BUILD_REFKEEN OFF CACHE BOOL "Disable RefKeen for WASM" FORCE)

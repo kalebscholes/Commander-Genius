@@ -431,6 +431,7 @@ void CPlayGameVorticon::_ponder(const float deltaT)
         if(p0.inventory.HasVacuum)   itemsMask |= (1u << 2);
         if(p0.inventory.HasWiskey)   itemsMask |= (1u << 3);
         if(mpFinale != nullptr)      itemsMask |= (1u << 4);
+        if(m_gameover)               itemsMask |= (1u << 5);
 
         int dir = p0.pShowDir.x;
         if(localLevelId == 0 && (p0.pShowDir.y == UP || p0.pShowDir.y == DOWN))
@@ -447,6 +448,8 @@ void CPlayGameVorticon::_ponder(const float deltaT)
             dir,
             completedMask,
             itemsMask,
+            static_cast<int>(p0.inventory.score),
+            static_cast<int>(p0.inventory.lives),
             true
         );
     }
@@ -582,6 +585,7 @@ void CPlayGameVorticon::cycleCamLead()
 
 void CPlayGameVorticon::handleFKeys()
 {
+#ifndef CG_DISABLE_CHEATS
     // CTSpace Cheat
     if ((gInput.getHoldedKey(KC) &&
          gInput.getHoldedKey(KT) &&
@@ -625,6 +629,7 @@ void CPlayGameVorticon::handleFKeys()
             }
         }
     }
+#endif // CG_DISABLE_CHEATS
 
     // Cycle Cam Code
     if( gInput.getPressedCommand(mCamLead, IC_CAMLEAD) )
@@ -632,6 +637,7 @@ void CPlayGameVorticon::handleFKeys()
         cycleCamLead();
     }
 
+#ifndef CG_DISABLE_CHEATS
     // GOD cheat -- toggle god mode
     if ( gInput.getHoldedKey(KG) &&
          gInput.getHoldedKey(KO) &&
@@ -667,6 +673,7 @@ void CPlayGameVorticon::handleFKeys()
         mMessageBoxes.push_back(move(msg));
         gInput.flushKeys();
     }
+#endif // CG_DISABLE_CHEATS
 
     if(gInput.getPressedKey(KP) && mMessageBoxes.empty())
     {
@@ -800,6 +807,11 @@ void CPlayGameVorticon::teleportPlayerFromLevel(CPlayer &player, int origx, int 
 
 void CPlayGameVorticon::collectHighScoreInfo(CHighScores &highScores)
 {
+    if(!m_Player.empty())
+    {
+        WebBridge::notifyScoreboardEvent(0, static_cast<int>(m_Player[0].inventory.score), m_gameover);
+    }
+
     highScores.fetchScoreTable();
 
     if(m_Episode == 1)

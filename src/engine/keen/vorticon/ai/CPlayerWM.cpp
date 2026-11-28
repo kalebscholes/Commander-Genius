@@ -120,10 +120,11 @@ bool CPlayer::isWMSolid(int xb, int yb)
 		if( mp_levels_completed[level_coordinates & 0x7fff] ) // check if level is done
 			  return false;
 
+#ifndef CG_DISABLE_CHEATS
         if( (gInput.getHoldedKey(KTAB) && gInput.getHoldedKey(KSHIFT)) || gBehaviorEngine.mCheatmode.jump )
 			  return false;
-		else
-			  return true;
+#endif
+		return true;
 	}
 	return false;
 }

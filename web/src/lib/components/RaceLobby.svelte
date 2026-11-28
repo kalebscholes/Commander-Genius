@@ -38,7 +38,10 @@
 	}
 
 	function handleWindowKeydown(e: KeyboardEvent) {
-		if (e.key === 'F10' && store.isHost && store.hasEpisodeAssets) {
+		if (e.key === 'F5' && store.connected) {
+			e.preventDefault();
+			store.toggleReady();
+		} else if (e.key === 'F10' && store.isHost && store.hasEpisodeAssets && store.allPlayersReady) {
 			e.preventDefault();
 			store.startRace(3);
 		}
@@ -137,10 +140,54 @@
 			</div>
 		</div>
 
+		<!-- Race Mode & Starting Point Selector -->
+		<div class="mode-grid">
+			<div class="episode-row">
+				<span class="field-label">RACE MODE:</span>
+				<div class="ep-buttons">
+					<button
+						type="button"
+						class="dos-btn"
+						class:dos-btn--active={store.raceMode === 'full_episode'}
+						disabled={!store.isHost}
+						onclick={() => store.setRaceMode('full_episode')}
+					>
+						FULL EPISODE RUN
+					</button>
+					<button
+						type="button"
+						class="dos-btn"
+						class:dos-btn--active={store.raceMode === 'level_by_level'}
+						disabled={!store.isHost}
+						onclick={() => store.setRaceMode('level_by_level')}
+					>
+						LEVEL-BY-LEVEL RUN
+					</button>
+				</div>
+			</div>
+
+			<label class="field">
+				<span class="field-label">STARTING POINT:</span>
+				<select
+					class="dos-select"
+					disabled={!store.isHost}
+					value={store.startLevel}
+					onchange={(e) => store.setStartLevel(Number((e.currentTarget as HTMLSelectElement).value))}
+				>
+					{#if store.raceMode === 'full_episode'}
+						<option value={0}>00 - OVERWORLD MAP (FULL RUN)</option>
+					{/if}
+					{#each Array.from({ length: 16 }, (_, i) => i + 1) as lvl (lvl)}
+						<option value={lvl}>STAGE {String(lvl).padStart(2, '0')}</option>
+					{/each}
+				</select>
+			</label>
+		</div>
+
 		<!-- Racer Roster -->
 		<div class="roster-box">
 			<div class="roster-head">
-				<span>CONNECTED RACERS ({store.players.length})</span>
+				<span>CONNECTED RACERS ({store.readyCount}/{store.players.length} READY)</span>
 				<span>{store.isHost ? 'YOU ARE HOST' : 'WAITING FOR HOST'}</span>
 			</div>
 			{#each store.players as p (p.playerId)}
@@ -157,7 +204,7 @@
 						{/if}
 					</span>
 					<span class={p.ready ? 'ega-text-green' : 'ega-text-yellow'}>
-						{p.ready ? 'READY' : 'STAND-BY'}
+						{p.ready ? '[READY]' : '[STAND-BY]'}
 					</span>
 				</div>
 			{/each}
@@ -165,8 +212,14 @@
 
 		<!-- Action Footer -->
 		<div class="lobby-actions">
-			<button type="button" class="dos-btn" onclick={() => store.toggleReady()}>
-				{store.selfPlayer?.ready ? '[ UNREADY ]' : '[ F5 - READY UP ]'}
+			<button
+				type="button"
+				class="dos-btn"
+				class:dos-btn--active={Boolean(store.selfPlayer?.ready)}
+				disabled={!store.connected}
+				onclick={() => store.toggleReady()}
+			>
+				{store.selfPlayer?.ready ? '[ F5 - UNREADY ]' : '[ F5 - READY UP ]'}
 			</button>
 
 			{#if store.isHost}
@@ -179,10 +232,14 @@
 					<button
 						type="button"
 						class="dos-btn dos-btn--danger"
-						disabled={!store.hasEpisodeAssets}
+						disabled={!store.hasEpisodeAssets || !store.allPlayersReady}
 						onclick={() => store.startRace(3)}
 					>
-						[ F10 - START RACE ]
+						{#if !store.allPlayersReady}
+							[ WAIT FOR READY ({store.readyCount}/{store.players.length}) ]
+						{:else}
+							[ F10 - START RACE ]
+						{/if}
 					</button>
 				</div>
 			{/if}
@@ -267,6 +324,15 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
+	}
+
+	.mode-grid {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 8px;
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-dgrey);
 	}
 
 	.roster-box {

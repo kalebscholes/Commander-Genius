@@ -5,6 +5,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${ROOT_DIR}/web/static/wasm"
 mkdir -p "${OUT_DIR}"
 
+ENABLE_CHEATS="${ENABLE_CHEATS:-0}"
+ENABLE_LOCAL_MULTIPLAYER="${ENABLE_LOCAL_MULTIPLAYER:-0}"
+
 if [ "${1:-}" = "--local" ]; then
     EMSDK_DIR="${EMSDK_DIR:-/home/antigravity/emsdk}"
     if [ -f "${EMSDK_DIR}/emsdk_env.sh" ]; then
@@ -16,12 +19,15 @@ if [ "${1:-}" = "--local" ]; then
         exit 1
     fi
     BUILD_DIR="${ROOT_DIR}/build-wasm"
-    emcmake cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release
+    ENABLE_CHEATS="${ENABLE_CHEATS}" ENABLE_LOCAL_MULTIPLAYER="${ENABLE_LOCAL_MULTIPLAYER}" \
+        emcmake cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release
     cmake --build "${BUILD_DIR}" --target CGeniusExe -j"$(nproc)"
 else
     DOCKER_ARGS=(
         -f "${ROOT_DIR}/Dockerfile.wasm"
         --target wasm-artifacts
+        --build-arg "ENABLE_CHEATS=${ENABLE_CHEATS}"
+        --build-arg "ENABLE_LOCAL_MULTIPLAYER=${ENABLE_LOCAL_MULTIPLAYER}"
         --output "type=local,dest=${OUT_DIR}"
     )
     if [ -n "${SSL_CERT_FILE:-}" ] && [ -f "${SSL_CERT_FILE}" ]; then
@@ -33,5 +39,5 @@ else
     docker build "${DOCKER_ARGS[@]}" "${ROOT_DIR}"
 fi
 
-echo "WASM build complete:"
+echo "WASM build complete (ENABLE_CHEATS=${ENABLE_CHEATS}, ENABLE_LOCAL_MULTIPLAYER=${ENABLE_LOCAL_MULTIPLAYER}):"
 ls -lh "${OUT_DIR}/cgenius.js" "${OUT_DIR}/cgenius.wasm"

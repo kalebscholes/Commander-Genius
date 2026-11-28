@@ -45,6 +45,8 @@ namespace WebBridge
                            int direction,
                            uint32_t completed_levels_mask,
                            uint32_t items_mask,
+                           int score,
+                           int lives,
                            bool in_gameplay);
 
     void clearGameplayState();
@@ -55,6 +57,9 @@ namespace WebBridge
     void stepGhosts(float delta_ms);
     void drawGhosts(const std::shared_ptr<CMap> &map, int local_level_id);
 
-    bool consumePendingRaceStart(uint32_t &out_seed);
+    bool consumePendingRaceStart(uint32_t &out_seed, int &out_start_level);
     bool consumePendingEpisodeLaunch(int &out_episode);
+
+    void notifyLevelStartFromGame(int level_id);
+    void notifyScoreboardEvent(int completed_level, int score, bool is_game_over);
 }

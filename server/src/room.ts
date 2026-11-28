@@ -2,8 +2,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import type {
   ClientMessage,
+  LevelSplit,
   PlayerSnapshot,
   RGBColor,
+  RaceMode,
   RaceStatus,
   ServerMessage,
   VorticonEpisode,
@@ -24,6 +26,12 @@ const EGA_GHOST_SWATCHES: RGBColor[] = [
 function clampByte(n: number, fallback: number): number {
   if (!Number.isFinite(n)) return fallback;
   return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+function clampStartLevel(n: number, mode: RaceMode): number {
+  const min = mode === "level_by_level" ? 1 : 0;
+  if (!Number.isFinite(n)) return min;
+  return Math.max(min, Math.min(16, Math.round(n)));
 }
 
 function sanitizeColor(color: RGBColor | undefined, fallback: RGBColor): RGBColor {
@@ -54,6 +62,8 @@ export class RaceRoom {
   private peers = new Map<string, PeerEntry>();
   private hostId = 0;
   private episode: VorticonEpisode = 1;
+  private raceMode: RaceMode = "full_episode";
+  private startLevel = 0;
   private status: RaceStatus = "lobby";
   private raceStartAt: number | null = null;
   private rngSeed: number | null = null;
@@ -103,6 +113,9 @@ export class RaceRoom {
       levelId: -1,
       completedMask: 0,
       itemsMask: 0,
+      score: 0,
+      lives: 3,
+      levelSplits: {},
       finishedMs: null,
     };
 
@@ -116,6 +129,8 @@ export class RaceRoom {
       selfId: playerId,
       hostId: this.hostId,
       episode: this.episode,
+      raceMode: this.raceMode,
+      startLevel: this.startLevel,
       status: this.status,
       raceStartAt: this.raceStartAt,
       rngSeed: this.rngSeed,
@@ -183,6 +198,33 @@ export class RaceRoom {
         break;
       }
 
+      case "set_race_mode": {
+        if (player.playerId !== this.hostId) return;
+        if (msg.raceMode === "full_episode" || msg.raceMode === "level_by_level") {
+          this.raceMode = msg.raceMode;
+          this.startLevel =
+            this.raceMode === "level_by_level"
+              ? clampStartLevel(this.startLevel || 1, this.raceMode)
+              : 0;
+          this.broadcast({
+            type: "race_mode_changed",
+            raceMode: this.raceMode,
+            startLevel: this.startLevel,
+          });
+        }
+        break;
+      }
+
+      case "set_start_level": {
+        if (player.playerId !== this.hostId) return;
+        this.startLevel = clampStartLevel(msg.startLevel, this.raceMode);
+        this.broadcast({
+          type: "start_level_changed",
+          startLevel: this.startLevel,
+        });
+        break;
+      }
+
       case "set_ready": {
         player.ready = Boolean(msg.ready);
         this.broadcast({ type: "player_updated", player });
@@ -191,18 +233,37 @@ export class RaceRoom {
 
       case "start_race": {
         if (player.playerId !== this.hostId) return;
-        const countdownSeconds = Math.max(1, Math.min(10, Math.round(msg.countdownSeconds ?? 3)));
-        const rngSeed = randomBytes(4).readUInt32BE(0);
 
+        const unready = Array.from(this.peers.values())
+          .filter((entry) => !entry.player.ready)
+          .map((entry) => entry.player.name);
+        if (unready.length > 0) {
+          this.send(peer.socket, {
+            type: "error",
+            message: `CANNOT START RACE: WAITING FOR READY (${unready.join(", ")})`,
+          });
+          return;
+        }
+
+        const countdownSeconds = Math.max(1, Math.min(10, Math.round(msg.countdownSeconds ?? 3)));
+        if (typeof msg.startLevel === "number") {
+          this.startLevel = clampStartLevel(msg.startLevel, this.raceMode);
+        }
+
+        const rngSeed = randomBytes(4).readUInt32BE(0);
         const now = Date.now();
         this.rngSeed = rngSeed;
         this.raceStartAt = now + countdownSeconds * 1000;
         this.status = "countdown";
 
         for (const entry of this.peers.values()) {
-          entry.player.levelId = 0;
+          entry.player.ready = false;
+          entry.player.levelId = this.startLevel;
           entry.player.completedMask = 0;
           entry.player.itemsMask = 0;
+          entry.player.score = 0;
+          entry.player.lives = 3;
+          entry.player.levelSplits = {};
           entry.player.finishedMs = null;
         }
 
@@ -210,6 +271,8 @@ export class RaceRoom {
           type: "race_start",
           rngSeed,
           countdownSeconds,
+          raceMode: this.raceMode,
+          startLevel: this.startLevel,
           serverNow: now,
           raceStartAt: this.raceStartAt,
         });
@@ -226,6 +289,9 @@ export class RaceRoom {
           entry.player.levelId = -1;
           entry.player.completedMask = 0;
           entry.player.itemsMask = 0;
+          entry.player.score = 0;
+          entry.player.lives = 3;
+          entry.player.levelSplits = {};
           entry.player.finishedMs = null;
         }
         this.broadcast({ type: "race_reset" });
@@ -246,22 +312,59 @@ export class RaceRoom {
           connId
         );
 
-        const finishedBit = (msg.itemsMask & (1 << 4)) !== 0;
+        const elapsedMs =
+          this.raceStartAt !== null ? Math.max(0, Date.now() - this.raceStartAt) : 0;
+
+        // Detect newly completed stages and capture per-stage time & score splits
+        const newlyCompleted = msg.completedMask & ~player.completedMask;
+        let splitsChanged = false;
+        if (newlyCompleted !== 0) {
+          const nextSplits: Record<number, LevelSplit> = { ...player.levelSplits };
+          for (let lvl = 1; lvl <= 16; lvl++) {
+            if ((newlyCompleted & (1 << lvl)) !== 0 && !nextSplits[lvl]) {
+              nextSplits[lvl] = { timeMs: elapsedMs, score: msg.score };
+              splitsChanged = true;
+            }
+          }
+          if (splitsChanged) {
+            player.levelSplits = nextSplits;
+          }
+        }
+
+        // Determine finish condition based on active raceMode
+        const episodeFinished = (msg.itemsMask & (1 << 4)) !== 0;
+        const stageFinished =
+          this.raceMode === "level_by_level" &&
+          this.startLevel >= 1 &&
+          (msg.completedMask & (1 << this.startLevel)) !== 0;
+
         let finishedJustNow = false;
-        if (finishedBit && player.finishedMs === null && this.raceStartAt !== null) {
-          player.finishedMs = Math.max(0, Date.now() - this.raceStartAt);
+        if (
+          (episodeFinished || stageFinished) &&
+          player.finishedMs === null &&
+          this.raceStartAt !== null
+        ) {
+          player.finishedMs = elapsedMs;
           finishedJustNow = true;
         }
+
+        const safeScore = Number.isFinite(msg.score) ? Math.max(0, Math.round(msg.score)) : player.score;
+        const safeLives = Number.isFinite(msg.lives) ? Math.round(msg.lives) : player.lives;
 
         if (
           player.levelId !== msg.levelId ||
           player.completedMask !== msg.completedMask ||
           player.itemsMask !== msg.itemsMask ||
+          player.score !== safeScore ||
+          player.lives !== safeLives ||
+          splitsChanged ||
           finishedJustNow
         ) {
           player.levelId = msg.levelId;
           player.completedMask = msg.completedMask;
           player.itemsMask = msg.itemsMask;
+          player.score = safeScore;
+          player.lives = safeLives;
 
           this.broadcast({
             type: "splits_update",
@@ -269,6 +372,9 @@ export class RaceRoom {
             levelId: player.levelId,
             completedMask: player.completedMask,
             itemsMask: player.itemsMask,
+            score: player.score,
+            lives: player.lives,
+            levelSplits: player.levelSplits,
             finishedMs: player.finishedMs,
           });
         }

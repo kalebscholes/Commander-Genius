@@ -33,11 +33,17 @@
 	<div class="dos-body splits-stack">
 		<!-- Synchronized Race Clock -->
 		<div class="clock-box">
-			<div class="clock-label">RACE CLOCK ({store.status.toUpperCase()})</div>
+			<div class="clock-label">
+				{store.raceMode === 'level_by_level' ? 'LEVEL-BY-LEVEL' : 'FULL EPISODE'} // START:
+				{formatLevelName(store.episode, store.startLevel)}
+			</div>
 			<div class="clock-value">{formatRaceClock(store.elapsedRaceMs)}</div>
 			{#if store.rngSeed !== null}
 				<div class="seed-badge">
-					RNG SEED: 0x{(store.rngSeed >>> 0).toString(16).toUpperCase().padStart(8, '0')}
+					STATUS: {store.status.toUpperCase()} | SEED: 0x{(store.rngSeed >>> 0)
+						.toString(16)
+						.toUpperCase()
+						.padStart(8, '0')}
 				</div>
 			{/if}
 		</div>
@@ -67,7 +73,10 @@
 					</div>
 
 					<div class="racer-meta">
-						<span>STAGES: {countCompletedLevels(p.completedMask)}/16</span>
+						<span>
+							PTS: <strong class="ega-text-yellow">{p.score.toLocaleString('en-US')}</strong> |
+							STG: {countCompletedLevels(p.completedMask)}/16
+						</span>
 						{#if store.episode === 1}
 							<span class="parts-row">
 								<span class:part-on={joy}>[JOY]</span>

@@ -13,6 +13,7 @@
 #include "../finale/CTantalusRay.h"
 #include <base/video/CVideoDriver.h>
 #include <base/CInput.h>
+#include "web_bridge/CGhostPlayer.h"
 
 void CPlayGameVorticon::processInLevel()
 {
@@ -79,6 +80,7 @@ void CPlayGameVorticon::processInLevel()
                 mSpriteObjectContainer.clear();
             }
 			mpLevelCompleted[m_Level] = true;
+			WebBridge::notifyScoreboardEvent(m_Level, static_cast<int>(m_Player[i].inventory.score), false);
 			goBacktoMap();
 			break;
 		}

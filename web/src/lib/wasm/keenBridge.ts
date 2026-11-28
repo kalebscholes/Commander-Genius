@@ -12,6 +12,12 @@ export interface TelemetrySnapshot {
 	itemsMask: number;
 	countdownMsRemaining: number;
 	inGameplay: boolean;
+	levelStartSeq: number;
+	levelStartTarget: number;
+	score: number;
+	lives: number;
+	scoreboardSeq: number;
+	lastCompletedLevel: number;
 }
 
 export interface DetectedEpisodes {
@@ -73,6 +79,9 @@ export class KeenWasmBridge {
 	private fnRemoveGhost: ((playerId: number) => void) | null = null;
 	private fnClearGhosts: (() => void) | null = null;
 	private fnStartCountdown: ((seconds: number, seed: number) => void) | null = null;
+	private fnStartRaceAtLevel: ((seconds: number, seed: number, startLevel: number) => void) | null =
+		null;
+	private fnFreezeCountdown: ((seconds: number, seed: number) => void) | null = null;
 	private fnLaunchEpisode: ((episode: number) => void) | null = null;
 
 	private onRuntimeError: ((source: 'WASM' | 'VFS', message: string) => void) | null = null;
@@ -147,6 +156,15 @@ export class KeenWasmBridge {
 		) => void;
 		this.fnClearGhosts = mod.cwrap('clear_all_remote_ghosts', null, []) as () => void;
 		this.fnStartCountdown = mod.cwrap('start_race_countdown', null, [
+			'number',
+			'number'
+		]) as (seconds: number, seed: number) => void;
+		this.fnStartRaceAtLevel = mod.cwrap('start_race_at_level', null, [
+			'number',
+			'number',
+			'number'
+		]) as (seconds: number, seed: number, startLevel: number) => void;
+		this.fnFreezeCountdown = mod.cwrap('freeze_for_countdown', null, [
 			'number',
 			'number'
 		]) as (seconds: number, seed: number) => void;
@@ -340,7 +358,13 @@ export class KeenWasmBridge {
 			completedMask: u32[base + 6],
 			itemsMask: u32[base + 7],
 			countdownMsRemaining: i32[base + 8],
-			inGameplay: u32[base + 9] !== 0
+			inGameplay: u32[base + 9] !== 0,
+			levelStartSeq: u32[base + 10],
+			levelStartTarget: i32[base + 11],
+			score: i32[base + 12],
+			lives: i32[base + 13],
+			scoreboardSeq: u32[base + 14],
+			lastCompletedLevel: i32[base + 15]
 		};
 	}
 
@@ -369,5 +393,13 @@ export class KeenWasmBridge {
 
 	startRaceCountdown(seconds: number, rngSeed: number) {
 		this.fnStartCountdown?.(seconds, rngSeed >>> 0);
+	}
+
+	startRaceAtLevel(seconds: number, rngSeed: number, startLevel: number) {
+		this.fnStartRaceAtLevel?.(seconds, rngSeed >>> 0, startLevel);
+	}
+
+	freezeForCountdown(seconds: number, rngSeed: number) {
+		this.fnFreezeCountdown?.(seconds, rngSeed >>> 0);
 	}
 }
