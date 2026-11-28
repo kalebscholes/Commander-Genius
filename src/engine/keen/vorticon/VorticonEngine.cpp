@@ -79,10 +79,13 @@ void VorticonEngine::ponder(const float deltaT)
         gMenuController.lock(false);
         gMenuController.hide(false);
         gMenuController.clearMenuStack();
+        gEventManager.add( new CloseAllMenusEvent() );
         WebBridge::clearGameplayState();
         if(mOpenedGamePlay)
         {
+            mOpenedGamePlay = false;
             gEventManager.add( new GMSwitchToPassiveMode() );
+            return;
         }
     }
 
@@ -398,6 +401,9 @@ void VorticonEngine::pumpEvent(const std::shared_ptr<CEvent> &evPtr)
     else if( std::dynamic_pointer_cast<const GMSwitchToPassiveMode>(evPtr) )
     {
         mpScene.reset( new vorticon::CPassiveVort() );
+        mOpenedGamePlay = false;
+        gBehaviorEngine.setPause(false);
+        WebBridge::clearGameplayState();
 
         if(!setupNativeRes("Vorticon", 2))
             gLogging << "Error loading video settings for Vorticon engine while going passive." << CLogFile::endl;

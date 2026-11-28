@@ -119,11 +119,15 @@ export class RaceStore {
 	readonly hasEpisodeAssets = $derived(this.assetsLoaded[this.episode]);
 	readonly inGameplay = $derived(Boolean(this.localTelemetry?.inGameplay));
 	readonly isPaused = $derived(
-		this.engineStarted && this.inGameplay && Boolean(this.localTelemetry?.isPaused)
+		this.engineStarted &&
+			this.inGameplay &&
+			Boolean(this.localTelemetry?.isPaused) &&
+			(!this.connected || this.status !== 'lobby')
 	);
 	readonly isActivelyPlaying = $derived(
 		this.engineStarted &&
 			!this.isPaused &&
+			(!this.connected || this.status !== 'lobby') &&
 			(this.inGameplay || this.status === 'countdown' || this.status === 'racing')
 	);
 	readonly showLobbyUi = $derived(!this.isActivelyPlaying);
