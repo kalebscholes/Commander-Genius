@@ -1,0 +1,85 @@
+# Multi-stage Dockerfile for single-service Fly.io deployment
+# Builds:
+#   1. Commander Genius WebAssembly engine (cgenius.js + cgenius.wasm)
+#   2. SvelteKit Node production bundle (web/build)
+#   3. Ghost Race WebSocket & API backend (server/dist)
+#   4. Unified runtime container running deploy/server.mjs on port 8080
+
+# --- Stage 1: Build WASM engine ---
+FROM emscripten/emsdk:latest AS wasm-builder
+
+RUN embuilder build zlib libpng freetype harfbuzz sdl2 sdl2_image sdl2_mixer sdl2_ttf && \
+    printf 'int main(){return 0;}\n' > /tmp/warm.cpp && \
+    em++ /tmp/warm.cpp -o /tmp/warm.js \
+      -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 '-sSDL2_IMAGE_FORMATS=["png","bmp"]' \
+      -sUSE_SDL_MIXER=2 -sUSE_SDL_TTF=2 -sUSE_ZLIB=1 -fwasm-exceptions && \
+    rm -f /tmp/warm.cpp /tmp/warm.js /tmp/warm.wasm
+
+ARG ENABLE_CHEATS=0
+ARG ENABLE_LOCAL_MULTIPLAYER=0
+ARG ENABLE_LOAD_SAVE=0
+ARG ENABLE_INGAME_HIGHSCORES=0
+ENV ENABLE_CHEATS=${ENABLE_CHEATS}
+ENV ENABLE_LOCAL_MULTIPLAYER=${ENABLE_LOCAL_MULTIPLAYER}
+ENV ENABLE_LOAD_SAVE=${ENABLE_LOAD_SAVE}
+ENV ENABLE_INGAME_HIGHSCORES=${ENABLE_INGAME_HIGHSCORES}
+
+WORKDIR /src
+COPY CMakeLists.txt package.cmake get_version.sh version.h changelog.txt README.md LICENSE COPYRIGHT ./
+COPY debian ./debian
+COPY vfsroot ./vfsroot
+COPY scripts ./scripts
+COPY GsKit ./GsKit
+COPY src ./src
+
+RUN mkdir -p /src/web/static/wasm && \
+    emcmake cmake -S /src -B /build-wasm -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build /build-wasm --target CGeniusExe -j"$(nproc)"
+
+# --- Stage 2: Build SvelteKit web app ---
+FROM node:22-alpine AS web-builder
+
+WORKDIR /app/web
+COPY web/package.json web/package-lock.json* ./
+RUN npm ci || npm install
+COPY web ./
+COPY --from=wasm-builder /src/web/static/wasm ./static/wasm
+RUN npm run build
+
+# --- Stage 3: Build Ghost Race backend ---
+FROM node:22-alpine AS server-builder
+
+WORKDIR /app/server
+COPY server/package.json server/package-lock.json* ./
+RUN npm ci || npm install
+COPY server/tsconfig.json ./
+COPY server/src ./src
+RUN npm run build
+
+# --- Stage 4: Unified production runtime ---
+FROM node:22-alpine AS runtime
+
+WORKDIR /app
+ENV NODE_ENV=production
+ENV HOST=0.0.0.0
+ENV PORT=8080
+ENV BACKEND_HOST=127.0.0.1
+ENV BACKEND_PORT=1999
+ENV RACE_SERVER_HTTP_URL=http://127.0.0.1:1999
+ENV HIGH_SCORES_PATH=/data/highscores.json
+
+COPY web/package.json web/package-lock.json* ./web/
+RUN cd /app/web && (npm ci --omit=dev || npm install --omit=dev)
+
+COPY server/package.json server/package-lock.json* ./server/
+RUN cd /app/server && (npm ci --omit=dev || npm install --omit=dev)
+
+COPY --from=web-builder /app/web/build ./web/build
+COPY --from=server-builder /app/server/dist ./server/dist
+COPY deploy/server.mjs ./deploy/server.mjs
+
+RUN mkdir -p /data && chown -R node:node /app /data
+
+EXPOSE 8080
+USER node
+CMD ["node", "/app/deploy/server.mjs"]

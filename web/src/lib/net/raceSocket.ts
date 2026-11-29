@@ -27,6 +27,9 @@ export function buildRaceSocketUrl(roomId: string, baseUrl?: string): string {
 
 	if (typeof window !== 'undefined') {
 		const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+		if (!import.meta.env.DEV || window.location.protocol === 'https:') {
+			return `${proto}//${window.location.host}/race/${cleanedRoom}`;
+		}
 		return `${proto}//${window.location.hostname}:1999/race/${cleanedRoom}`;
 	}
 

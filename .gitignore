@@ -34,5 +34,6 @@ ios/libs
 build-wasm/
 node_modules/
 web/.svelte-kit/
+web/build/
 web/static/wasm/
 server/dist/

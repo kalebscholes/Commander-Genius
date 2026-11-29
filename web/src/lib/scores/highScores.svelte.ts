@@ -41,6 +41,9 @@ function buildApiBaseUrl(): string {
 		return `${proto}//${trimmed}`;
 	}
 	if (typeof window !== 'undefined') {
+		if (!import.meta.env.DEV || window.location.protocol === 'https:') {
+			return '';
+		}
 		return `${window.location.protocol}//${window.location.hostname}:1999`;
 	}
 	return 'http://localhost:1999';

@@ -2,6 +2,7 @@
 build*
 web/node_modules
 web/.svelte-kit
+web/build
 web/static/wasm
 server/node_modules
 server/dist
