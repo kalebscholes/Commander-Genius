@@ -35,6 +35,18 @@
 	});
 
 	$effect(() => {
+		if (
+			!store.practiceMode &&
+			store.wasmReady &&
+			store.hasEpisodeAssets &&
+			!store.engineStarted &&
+			!store.isRaceLockedOut
+		) {
+			store.launchEngine();
+		}
+	});
+
+	$effect(() => {
 		if (!canvasEl) return;
 		if (store.isRaceLockedOut) {
 			canvasEl.blur();
@@ -42,7 +54,7 @@
 		}
 		const shouldFocus =
 			store.engineStarted &&
-			(store.status === 'countdown' || store.status === 'racing' || !store.connected);
+			(store.practiceMode || store.status === 'countdown' || store.status === 'racing');
 		if (shouldFocus) {
 			requestAnimationFrame(() => canvasEl?.focus());
 		}
@@ -159,7 +171,7 @@
 		<div class="dos-titlebar">
 			<span>VGA/EGA DISPLAY — 320x200 PIXEL-PERFECT</span>
 			<div class="toolbar-actions">
-				{#if !store.engineStarted && !store.isRaceLockedOut}
+				{#if store.practiceMode && !store.engineStarted && !store.isRaceLockedOut}
 					<button
 						type="button"
 						class="dos-btn dos-btn--primary"
@@ -279,7 +291,9 @@
 			{:else if !store.engineStarted}
 				<div class="canvas-overlay">
 					<div class="dos-window dos-window--dark overlay-card">
-						<div class="dos-titlebar">{store.practiceMode ? 'PRACTICE STANDBY' : 'STANDBY'}</div>
+						<div class="dos-titlebar">
+							{store.practiceMode ? 'PRACTICE STANDBY' : 'LOADING'}
+						</div>
 						<div class="dos-body overlay-body">
 							{#if !store.wasmReady}
 								<p class="ega-text-cyan">INITIALIZING WEBASSEMBLY RUNTIME...</p>
@@ -312,28 +326,8 @@
 										[ BOOT KEEN{store.episode}.EXE ]
 									</button>
 								</div>
-							{:else if store.connected && !store.allPlayersReady}
-								<p class="ega-text-yellow">
-									ASSETS LOADED. ALL RACERS MUST PRESS [ {store.lobbyHotkeys.readyLabel} - READY UP ] ({store.readyCount}/{store.players.length} READY).
-								</p>
-								<button
-									type="button"
-									class="dos-btn dos-btn--primary"
-									onclick={() => store.launchEngine()}
-								>
-									[ BOOT KEEN{store.episode}.EXE ]
-								</button>
 							{:else}
-								<p class="ega-text-green">
-									{store.connected ? 'ALL RACERS READY.' : 'ASSETS READY.'} CLICK [ BOOT KEEN{store.episode}.EXE ] OR [ {store.lobbyHotkeys.startLabel} - START RACE ].
-								</p>
-								<button
-									type="button"
-									class="dos-btn dos-btn--primary"
-									onclick={() => store.launchEngine()}
-								>
-									[ BOOT KEEN{store.episode}.EXE ]
-								</button>
+								<p class="ega-text-cyan">LOADING KEEN{store.episode}.EXE...</p>
 							{/if}
 						</div>
 					</div>

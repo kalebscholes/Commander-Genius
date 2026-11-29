@@ -1218,10 +1218,7 @@ export class RaceStore {
 	}
 
 	private syncCompetitiveMenuLock() {
-		const locked =
-			!this.practiceMode &&
-			(this.status === 'countdown' || this.status === 'racing' || this.isRaceLockedOut);
-		this.bridge.setCompetitiveRaceLock(locked);
+		this.bridge.setCompetitiveRaceLock(!this.practiceMode);
 	}
 
 	private triggerLocalCountdown(seconds: number) {
@@ -1245,6 +1242,7 @@ export class RaceStore {
 
 		switch (msg.type) {
 			case 'welcome': {
+				const prevEpisode = this.episode;
 				this.selfId = msg.selfId;
 				this.hostId = msg.hostId;
 				this.episode = msg.episode;
@@ -1257,6 +1255,9 @@ export class RaceStore {
 				this.players = msg.players;
 				this.bridge.setGameDifficulty(this.difficulty);
 				this.syncCompetitiveMenuLock();
+				if (this.engineStarted && this.assetsLoaded[msg.episode] && prevEpisode !== msg.episode) {
+					this.bridge.launchEpisode(msg.episode);
+				}
 
 				const me = msg.players.find((p) => p.playerId === msg.selfId);
 				if (me) {
@@ -1641,33 +1642,17 @@ export class RaceStore {
 			return;
 		}
 
-		// In level_by_level mode, entering any stage (1..16) initiates a countdown.
-		// In full_episode mode, starting a game/level while in lobby initiates a countdown,
-		// while mid-race transitions remain uninterrupted.
-		const shouldCountdown =
-			(this.raceMode === 'level_by_level' && targetLevel >= 1) ||
-			(this.raceMode === 'full_episode' && this.status === 'lobby');
+		if (this.status === 'lobby') {
+			this.bridge.resetRaceToLobby();
+			return;
+		}
 
+		// In level_by_level mode, entering any stage (1..16) during a race initiates a countdown.
+		const shouldCountdown = this.raceMode === 'level_by_level' && targetLevel >= 1;
 		if (!shouldCountdown) return;
 
-		if (this.connected) {
-			if (this.isHost) {
-				this.startRace(3, targetLevel);
-			} else if (this.status === 'lobby') {
-				const unreadyNames = this.players
-					.filter((p) => !p.ready)
-					.map((p) => p.name)
-					.join(', ');
-				this.pushError(
-					'NET',
-					'WARN_NOT_READY',
-					this.allPlayersReady
-						? 'ALL RACERS READY — WAITING FOR HOST TO START RACE'
-						: `ALL RACERS MUST BE READY BEFORE STARTING (WAITING: ${unreadyNames || 'NONE'})`
-				);
-			} else {
-				this.triggerLocalCountdown(3);
-			}
+		if (this.connected && this.isHost) {
+			this.startRace(3, targetLevel);
 		} else {
 			this.triggerLocalCountdown(3);
 		}

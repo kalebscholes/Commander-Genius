@@ -22,6 +22,8 @@
 	let alphaVal = $state(165);
 	let copied = $state(false);
 
+	const isRaceInProgress = $derived(store.status !== 'lobby');
+
 	$effect(() => {
 		nameInput = store.localName;
 		colorHex = rgbToHex(store.localColor);
@@ -71,10 +73,16 @@
 			e.key === 'F10' ||
 			(!isCanvasRacing && e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyS');
 
-		if (isReadyShortcut && store.connected) {
+		if (isReadyShortcut && store.connected && !isRaceInProgress) {
 			e.preventDefault();
 			store.toggleReady();
-		} else if (isStartShortcut && store.isHost && store.hasEpisodeAssets && store.allPlayersReady) {
+		} else if (
+			isStartShortcut &&
+			store.isHost &&
+			store.hasEpisodeAssets &&
+			store.allPlayersReady &&
+			!isRaceInProgress
+		) {
 			e.preventDefault();
 			store.startRace(3);
 		}
@@ -172,14 +180,19 @@
 
 		<!-- Episode Selector (loaded episodes only) -->
 		<div class="episode-row">
-			<span class="field-label">EPISODE:</span>
+			<span class="field-label">
+				EPISODE:
+				{#if isRaceInProgress}
+					<span class="ega-text-yellow">[READ-ONLY IN GAME]</span>
+				{/if}
+			</span>
 			<div class="ep-buttons">
 				{#each ([1, 2, 3] as VorticonEpisode[]).filter((ep) => store.assetsLoaded[ep]) as epNum (epNum)}
 					<button
 						type="button"
 						class="dos-btn"
 						class:dos-btn--active={store.episode === epNum}
-						disabled={!store.isHost}
+						disabled={!store.isHost || isRaceInProgress}
 						onclick={() => store.setEpisode(epNum)}
 					>
 						{EPISODE_META[epNum].code}: {EPISODE_META[epNum].title}
@@ -206,7 +219,7 @@
 						type="button"
 						class="dos-btn"
 						class:dos-btn--active={store.raceMode === 'full_episode'}
-						disabled={!store.isHost}
+						disabled={!store.isHost || isRaceInProgress}
 						onclick={() => store.setRaceMode('full_episode')}
 					>
 						FULL EPISODE RUN
@@ -215,7 +228,7 @@
 						type="button"
 						class="dos-btn"
 						class:dos-btn--active={store.raceMode === 'level_by_level'}
-						disabled={!store.isHost}
+						disabled={!store.isHost || isRaceInProgress}
 						onclick={() => store.setRaceMode('level_by_level')}
 					>
 						LEVEL-BY-LEVEL RUN
@@ -236,7 +249,7 @@
 							type="button"
 							class="dos-btn diff-btn"
 							class:dos-btn--active={store.difficulty === diff}
-							disabled={!store.isHost}
+							disabled={!store.isHost || isRaceInProgress}
 							onclick={() => store.setDifficulty(diff)}
 						>
 							{DIFFICULTY_META[diff].label}
@@ -249,7 +262,7 @@
 				<span class="field-label">STARTING POINT:</span>
 				<select
 					class="dos-select"
-					disabled={!store.isHost}
+					disabled={!store.isHost || isRaceInProgress}
 					value={store.startLevel}
 					onchange={(e) => store.setStartLevel(Number((e.currentTarget as HTMLSelectElement).value))}
 				>
@@ -308,7 +321,7 @@
 					type="button"
 					class="dos-btn"
 					class:dos-btn--active={Boolean(store.selfPlayer?.ready)}
-					disabled={!store.connected}
+					disabled={!store.connected || isRaceInProgress}
 					title={store.lobbyHotkeys.readyTooltip}
 					onclick={() => store.toggleReady()}
 				>
@@ -334,7 +347,7 @@
 					<button
 						type="button"
 						class="dos-btn dos-btn--danger"
-						disabled={!store.hasEpisodeAssets || !store.allPlayersReady}
+						disabled={!store.hasEpisodeAssets || !store.allPlayersReady || isRaceInProgress}
 						title={store.lobbyHotkeys.startTooltip}
 						onclick={() => store.startRace(3)}
 					>

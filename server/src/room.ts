@@ -304,7 +304,7 @@ export class RaceRoom {
       }
 
       case "set_episode": {
-        if (player.playerId !== this.hostId) return;
+        if (player.playerId !== this.hostId || this.status !== "lobby") return;
         if (msg.episode === 1 || msg.episode === 2 || msg.episode === 3) {
           this.episode = msg.episode;
           this.clearAllPeerRunState();
@@ -314,7 +314,7 @@ export class RaceRoom {
       }
 
       case "set_difficulty": {
-        if (player.playerId !== this.hostId) return;
+        if (player.playerId !== this.hostId || this.status !== "lobby") return;
         const nextDifficulty = clampDifficulty(msg.difficulty);
         this.difficulty = nextDifficulty;
         this.clearAllPeerRunState();
@@ -323,7 +323,7 @@ export class RaceRoom {
       }
 
       case "set_race_mode": {
-        if (player.playerId !== this.hostId) return;
+        if (player.playerId !== this.hostId || this.status !== "lobby") return;
         if (msg.raceMode === "full_episode" || msg.raceMode === "level_by_level") {
           this.raceMode = msg.raceMode;
           this.startLevel =
@@ -341,7 +341,7 @@ export class RaceRoom {
       }
 
       case "set_start_level": {
-        if (player.playerId !== this.hostId) return;
+        if (player.playerId !== this.hostId || this.status !== "lobby") return;
         this.startLevel = clampStartLevel(msg.startLevel, this.raceMode);
         this.broadcast({
           type: "start_level_changed",
@@ -351,6 +351,7 @@ export class RaceRoom {
       }
 
       case "set_ready": {
+        if (this.status !== "lobby") return;
         player.ready = Boolean(msg.ready);
         this.broadcast({ type: "player_updated", player });
         break;
