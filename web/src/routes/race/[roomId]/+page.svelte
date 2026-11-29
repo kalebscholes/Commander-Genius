@@ -188,7 +188,7 @@
 	<DosErrorModal {store} />
 
 	<div class="race-grid">
-		<div class="main-col">
+		<div class="main-col" class:main-col--fullscreen={store.isFullscreen}>
 			{#if store.assetsInitialized && !store.hasEpisodeAssets}
 				<AssetDropzone {store} selectedEpisode={store.episode} />
 			{/if}
@@ -198,7 +198,6 @@
 				onRequestDropOut={openDropOutModal}
 				onLeaveRoom={confirmLeaveRoom}
 			/>
-			<OverworldMap {store} />
 		</div>
 
 		<div class="side-col">
@@ -215,6 +214,7 @@
 				{:else}
 					<RaceLobby {store} onRequestDropOut={openDropOutModal} />
 				{/if}
+				<OverworldMap {store} />
 			</div>
 		</div>
 	</div>
@@ -259,10 +259,28 @@
 	}
 
 	.main-col,
-	.side-col {
+	.side-col,
+	.panel-slot {
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
+	}
+
+	.main-col {
+		position: sticky;
+		top: 14px;
+		z-index: 30;
+	}
+
+	.main-col--fullscreen {
+		position: static;
+		z-index: auto;
+	}
+
+	.clock-slot {
+		position: sticky;
+		top: 14px;
+		z-index: 45;
 	}
 
 	@media (max-width: 980px) {
@@ -275,11 +293,20 @@
 		}
 
 		.clock-slot {
+			position: static;
 			order: -1;
 		}
 
 		.main-col {
 			order: 0;
+			position: sticky;
+			top: 38px;
+			z-index: 35;
+		}
+
+		.main-col--fullscreen {
+			position: static;
+			z-index: auto;
 		}
 
 		.panel-slot {

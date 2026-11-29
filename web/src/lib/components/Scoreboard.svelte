@@ -17,6 +17,7 @@
 
 	let { store, onRequestDropOut, onLeaveRoom }: Props = $props();
 
+	let collapsed = $state(false);
 	let expandedIds = $state<Record<number, boolean>>({});
 	let celebrations = $state<Record<number, StageCelebration>>({});
 
@@ -168,10 +169,23 @@
 <section class="dos-window">
 	<div class="dos-titlebar">
 		<span>C:\KEEN\SCORES.DAT — LIVE SCOREBOARD</span>
-		<span>{store.raceMode === 'level_by_level' ? 'LEVEL-BY-LEVEL' : 'FULL EPISODE'}</span>
+		<div class="sb-header-actions">
+			<span class="sb-mode-tag">
+				{store.raceMode === 'level_by_level' ? 'LEVEL-BY-LEVEL' : 'FULL EPISODE'}
+			</span>
+			<button
+				type="button"
+				class="dos-btn toggle-btn"
+				aria-expanded={!collapsed}
+				onclick={() => (collapsed = !collapsed)}
+			>
+				{collapsed ? '[ + ]' : '[ - ]'}
+			</button>
+		</div>
 	</div>
 
-	<div class="dos-body sb-wrap">
+	{#if !collapsed}
+		<div class="dos-body sb-wrap">
 		{#if store.selfDroppedOut}
 			<div class="spectator-banner">
 				<span>
@@ -421,10 +435,26 @@
 				{/if}
 			</div>
 		{/if}
-	</div>
+		</div>
+	{/if}
 </section>
 
 <style>
+	.sb-header-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.sb-mode-tag {
+		font-size: 11px;
+	}
+
+	.toggle-btn {
+		padding: 1px 6px;
+		font-size: 10px;
+	}
+
 	.spectator-banner {
 		display: flex;
 		flex-wrap: wrap;
