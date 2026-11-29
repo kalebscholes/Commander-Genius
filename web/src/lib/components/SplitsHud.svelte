@@ -25,6 +25,7 @@
 	const pinnedStatus = $derived.by(() => {
 		if (store.isPaused) return { text: 'PAUSED', tone: 'paused' as const };
 		if (store.selfDroppedOut) return { text: 'DNF', tone: 'dnf' as const };
+		if (store.selfFinished) return { text: 'FINISH', tone: 'finish' as const };
 		if (store.status === 'racing') return { text: 'LIVE', tone: 'live' as const };
 		if (store.status === 'countdown') return { text: 'START', tone: 'countdown' as const };
 		if (store.status === 'finished') return { text: 'DONE', tone: 'done' as const };
@@ -131,6 +132,9 @@
 					<span class="pinned-diff" style="color: {DIFFICULTY_META[store.difficulty].color}">
 						{DIFFICULTY_META[store.difficulty].label}
 					</span>
+					{#if !store.practiceMode && store.selfRank !== null}
+						<span class="pinned-rank">#{store.selfRank}/{store.activeRacerCount}</span>
+					{/if}
 				</div>
 
 				<div class="clock-label">
@@ -145,10 +149,22 @@
 					<span class="pinned-status pinned-status--{pinnedStatus.tone}">
 						[{pinnedStatus.text}]
 					</span>
-					<div class="clock-value">{formatRaceClock(store.elapsedRaceMs)}</div>
+					<div class="clock-value" class:clock-value--finished={store.selfFinished}>
+						{formatRaceClock(store.elapsedRaceMs)}
+					</div>
 				</div>
 
-				{#if store.isPaused}
+				{#if !store.practiceMode && store.selfRank !== null && store.leaderGapLabel}
+					<div class="rank-gap-strip" class:rank-gap-strip--lead={store.selfRank === 1}>
+						<span class="rank-pill">RANK #{store.selfRank}/{store.activeRacerCount}</span>
+						<span class="gap-sep">·</span>
+						<span class="gap-text">{store.leaderGapLabel}</span>
+					</div>
+				{/if}
+
+				{#if store.selfFinished}
+					<div class="finish-tag">[ RUN COMPLETE — CLOCK LOCKED ]</div>
+				{:else if store.isPaused}
 					<div class="paused-tag">[ TIMER PAUSED — MENU OPEN ]</div>
 				{:else if store.rngSeed !== null}
 					<div class="seed-badge">
@@ -232,6 +248,45 @@
 		letter-spacing: 0.04em;
 	}
 
+	.clock-value--finished {
+		color: var(--ega-lgreen);
+	}
+
+	.rank-gap-strip {
+		margin-top: 6px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-wrap: wrap;
+		gap: 6px;
+		padding: 2px 8px;
+		border: 1px solid var(--ega-dgrey);
+		background-color: #050814;
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--ega-lcyan);
+	}
+
+	.rank-gap-strip--lead {
+		border-color: var(--ega-lgreen);
+		color: var(--ega-lgreen);
+	}
+
+	.rank-pill {
+		color: var(--ega-yellow);
+	}
+
+	.gap-sep {
+		color: var(--ega-dgrey);
+	}
+
+	.finish-tag {
+		margin-top: 4px;
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--ega-lgreen);
+	}
+
 	.seed-badge {
 		margin-top: 4px;
 		font-size: 11px;
@@ -263,6 +318,8 @@
 
 	.splits-panel--pinned .dos-titlebar,
 	.splits-panel--pinned .clock-label,
+	.splits-panel--pinned .rank-gap-strip,
+	.splits-panel--pinned .finish-tag,
 	.splits-panel--pinned .paused-tag,
 	.splits-panel--pinned .seed-badge {
 		display: none;
@@ -311,6 +368,11 @@
 		font-size: 11px;
 	}
 
+	.pinned-rank {
+		font-size: 11px;
+		color: var(--ega-yellow);
+	}
+
 	.splits-panel--pinned .clock-readout {
 		flex-shrink: 0;
 		gap: 8px;
@@ -323,7 +385,8 @@
 		letter-spacing: 0.04em;
 	}
 
-	.pinned-status--live {
+	.pinned-status--live,
+	.pinned-status--finish {
 		color: var(--ega-lgreen);
 	}
 

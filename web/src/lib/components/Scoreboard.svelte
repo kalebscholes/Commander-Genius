@@ -411,6 +411,7 @@
 													<tr>
 														<th>STAGE</th>
 														<th class="num">LVL TIME</th>
+														<th class="num">DELTA</th>
 														<th class="num">ACCUM</th>
 														<th class="num">LVL PTS</th>
 														<th class="num">TOTAL</th>
@@ -418,12 +419,26 @@
 												</thead>
 												<tbody>
 													{#each splits as sp (sp.level)}
+														{@const bestInfo = store.fastestStageSplitMs[sp.level]}
+														{@const deltaMs =
+															bestInfo && bestInfo.count >= 2
+																? sp.durationMs - bestInfo.durationMs
+																: null}
 														<tr>
 															<td class="ega-text-white">
 																{formatLevelName(store.episode, sp.level)}
 															</td>
 															<td class="num ega-text-yellow">
 																{formatRaceClock(sp.durationMs)}
+															</td>
+															<td class="num">
+																{#if deltaMs === null}
+																	<span class="muted">--</span>
+																{:else if deltaMs <= 0}
+																	<span class="ega-text-green delta-best">BEST</span>
+																{:else}
+																	<span class="ega-text-red">+{formatRaceClock(deltaMs)}</span>
+																{/if}
 															</td>
 															<td class="num ega-text-green">
 																{formatRaceClock(sp.timeMs)}
@@ -445,6 +460,7 @@
 																	? formatRaceClock(store.elapsedRaceMs)
 																	: 'IN PROG'}
 															</td>
+															<td class="num muted">--</td>
 															<td class="num ega-text-yellow">
 																{accumMs !== null ? formatRaceClock(accumMs) : '--:--.--'}
 															</td>
@@ -467,15 +483,35 @@
 				<div class="sb-footer">
 					CLICK ANY RACER ROW FOR LEVEL DETAILS | PRESS ESC TO PAUSE &amp; OPEN LOBBY
 				</div>
-				{#if store.canDropOut && onRequestDropOut}
-					<button
-						type="button"
-						class="dos-btn dos-btn--danger sb-btn"
-						onclick={onRequestDropOut}
-					>
-						[ DROP OUT ]
-					</button>
-				{/if}
+				<div class="sb-footer-actions">
+					{#if store.podiumDismissed && (store.selfFinished || store.allRacersConcluded)}
+						<button
+							type="button"
+							class="dos-btn dos-btn--primary sb-btn"
+							onclick={() => store.openPodium()}
+						>
+							[ PODIUM ]
+						</button>
+					{/if}
+					{#if store.isHost && store.status !== 'lobby'}
+						<button
+							type="button"
+							class="dos-btn sb-btn"
+							onclick={() => store.resetRace()}
+						>
+							[ RESET ROOM ]
+						</button>
+					{/if}
+					{#if store.canDropOut && onRequestDropOut}
+						<button
+							type="button"
+							class="dos-btn dos-btn--danger sb-btn"
+							onclick={onRequestDropOut}
+						>
+							[ DROP OUT ]
+						</button>
+					{/if}
+				</div>
 			</div>
 		{/if}
 		</div>
@@ -542,6 +578,16 @@
 		justify-content: space-between;
 		gap: 8px;
 		margin-top: 6px;
+	}
+
+	.sb-footer-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.delta-best {
+		font-weight: 700;
 	}
 
 	.sb-wrap {

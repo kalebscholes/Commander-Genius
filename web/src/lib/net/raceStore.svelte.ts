@@ -40,10 +40,12 @@ import {
 } from '../practice/saveStateIo';
 import {
 	countCompletedLevels,
+	formatRaceClock,
 	generateRandomCallsign,
 	pickRandomSwatch,
 	rgbToHex
 } from '../theme/ega';
+import { raceSfx } from '../audio/raceSfx';
 import {
 	PRESET_CODE_MAP,
 	detectBrowserOS,
@@ -62,7 +64,11 @@ import {
 const CONTROL_PRESET_STORAGE_KEY = 'cg_control_preset';
 const CRT_SCANLINES_STORAGE_KEY = 'cg_crt_scanlines';
 const GHOST_LABELS_STORAGE_KEY = 'cg_ghost_labels';
+const GHOST_MODE_STORAGE_KEY = 'cg_ghost_mode';
+const SFX_STORAGE_KEY = 'cg_race_sfx';
 export const CALLSIGN_STORAGE_KEY = 'cg_callsign';
+
+export type GhostDisplayMode = 'full' | 'sprites' | 'hidden';
 
 export function sanitizeCallsign(raw: string): string {
 	return raw
@@ -136,7 +142,10 @@ export class RaceStore {
 	engineStarted = $state(false);
 	localTelemetry = $state<TelemetrySnapshot | null>(null);
 	ghostMarkers = $state<GhostOverlayMarker[]>([]);
+	ghostDisplayMode = $state<GhostDisplayMode>('full');
 	showGhostLabels = $state(true);
+	sfxEnabled = $state(true);
+	podiumDismissed = $state(false);
 	crtScanlines = $state(true);
 	worldMap = $state<WorldMapData | null>(null);
 	peerWorldPos = $state<Record<number, { levelId: number; x: number; y: number }>>({});
@@ -152,6 +161,27 @@ export class RaceStore {
 	readonly isHost = $derived(this.selfId !== 0 && this.selfId === this.hostId);
 	readonly selfPlayer = $derived(this.players.find((p) => p.playerId === this.selfId) ?? null);
 	readonly selfDroppedOut = $derived(Boolean(this.selfPlayer?.droppedOut));
+	readonly selfFinished = $derived(
+		!this.practiceMode &&
+			this.connected &&
+			this.status !== 'lobby' &&
+			!this.selfDroppedOut &&
+			this.selfPlayer !== null &&
+			this.selfPlayer.finishedMs !== null
+	);
+	readonly allRacersConcluded = $derived.by(() => {
+		if (this.practiceMode || !this.connected || this.status === 'lobby') return false;
+		const started = this.players.filter((p) => (p.runStartAt ?? null) !== null);
+		if (started.length === 0) return false;
+		return started.every((p) => Boolean(p.droppedOut) || p.finishedMs !== null);
+	});
+	readonly showResultsPodium = $derived(
+		!this.practiceMode &&
+			this.connected &&
+			this.status !== 'lobby' &&
+			!this.podiumDismissed &&
+			(this.selfFinished || this.allRacersConcluded)
+	);
 	readonly selfDnfReason = $derived<DnfReason | null>(
 		this.selfPlayer?.dnfReason ?? (this.selfDroppedOut ? 'forfeit' : null)
 	);
@@ -222,6 +252,9 @@ export class RaceStore {
 		return Math.max(0, this.raceStartAt - serverNow);
 	});
 	readonly elapsedRaceMs = $derived.by(() => {
+		if (!this.practiceMode && this.selfPlayer?.finishedMs !== null && this.selfPlayer?.finishedMs !== undefined) {
+			return this.selfPlayer.finishedMs;
+		}
 		if (this.raceStartAt === null) return 0;
 		if (this.status === 'lobby' || this.status === 'countdown') return 0;
 		const effectiveNow =
@@ -268,6 +301,78 @@ export class RaceStore {
 			if (bTotalScore !== aTotalScore) return bTotalScore - aTotalScore;
 			return a.playerId - b.playerId;
 		});
+	});
+	readonly activeRacerCount = $derived(
+		this.rankedScoreboard.filter((p) => !p.droppedOut && (this.status === 'lobby' || (p.runStartAt ?? null) !== null)).length
+	);
+	readonly selfRank = $derived.by((): number | null => {
+		if (!this.selfPlayer || this.selfDroppedOut || this.status === 'lobby') return null;
+		const idx = this.rankedScoreboard.findIndex((p) => p.playerId === this.selfId);
+		return idx >= 0 ? idx + 1 : null;
+	});
+	readonly leaderGapLabel = $derived.by((): string | null => {
+		if (this.practiceMode || this.status === 'lobby' || this.selfRank === null || !this.selfPlayer) {
+			return null;
+		}
+		const active = this.rankedScoreboard.filter(
+			(p) => !p.droppedOut && (p.runStartAt ?? null) !== null
+		);
+		if (active.length <= 1) return 'SOLO RUN';
+
+		const leader = active[0];
+		if (!leader) return null;
+		if (leader.playerId === this.selfId) {
+			const second = active[1];
+			if (!second) return 'LEADING';
+			const myStages = this.getCompletedStageCount(this.selfPlayer);
+			const secStages = this.getCompletedStageCount(second);
+			if (myStages > secStages) {
+				const diff = myStages - secStages;
+				return `LEADING (+${diff} STG)`;
+			}
+			const myTime = this.getAccumulatedTimeMs(this.selfPlayer);
+			const secTime = this.getAccumulatedTimeMs(second);
+			if (myTime !== null && secTime !== null) {
+				const diffMs = Math.max(0, secTime - myTime);
+				if (diffMs > 0) return `LEADING (-${formatRaceClock(diffMs)})`;
+			}
+			return 'LEADING';
+		}
+
+		const leaderStages = this.getCompletedStageCount(leader);
+		const myStages = this.getCompletedStageCount(this.selfPlayer);
+		if (leaderStages > myStages) {
+			const diff = leaderStages - myStages;
+			return `-${diff} STG (${leader.name})`;
+		}
+		const leaderTime = this.getAccumulatedTimeMs(leader);
+		const myTime = this.getAccumulatedTimeMs(this.selfPlayer);
+		if (leaderTime !== null && myTime !== null) {
+			const diffMs = Math.max(0, myTime - leaderTime);
+			return `+${formatRaceClock(diffMs)} (${leader.name})`;
+		}
+		return `BEHIND ${leader.name}`;
+	});
+	readonly fastestStageSplitMs = $derived.by((): Record<number, { durationMs: number; count: number }> => {
+		const map: Record<number, { durationMs: number; count: number }> = {};
+		for (const p of this.players) {
+			if (p.droppedOut && p.dnfReason === 'forfeit') continue;
+			for (const [lvlStr, sp] of Object.entries(p.levelSplits)) {
+				const lvl = Number(lvlStr);
+				const dur = sp.durationMs ?? sp.timeMs;
+				if (!Number.isFinite(dur) || dur < 0) continue;
+				const prev = map[lvl];
+				if (!prev) {
+					map[lvl] = { durationMs: dur, count: 1 };
+				} else {
+					prev.count += 1;
+					if (dur < prev.durationMs) {
+						prev.durationMs = dur;
+					}
+				}
+			}
+		}
+		return map;
 	});
 
 	getCompletedStageCount(player: PlayerSnapshot): number {
@@ -365,6 +470,7 @@ export class RaceStore {
 		timeout: ReturnType<typeof setTimeout>;
 	} | null = null;
 	private saveStatusTimer: ReturnType<typeof setTimeout> | null = null;
+	private lastCountdownSec = 0;
 	private nextNotificationId = 1;
 	private notificationTimers = new Map<
 		number,
@@ -387,10 +493,22 @@ export class RaceStore {
 			if (storedCrt !== null) {
 				this.crtScanlines = storedCrt !== '0';
 			}
-			const storedLabels = window.localStorage.getItem(GHOST_LABELS_STORAGE_KEY);
-			if (storedLabels !== null) {
-				this.showGhostLabels = storedLabels !== '0';
+			const storedGhostMode = window.localStorage.getItem(GHOST_MODE_STORAGE_KEY);
+			if (storedGhostMode === 'full' || storedGhostMode === 'sprites' || storedGhostMode === 'hidden') {
+				this.ghostDisplayMode = storedGhostMode;
+				this.showGhostLabels = storedGhostMode === 'full';
+			} else {
+				const storedLabels = window.localStorage.getItem(GHOST_LABELS_STORAGE_KEY);
+				if (storedLabels !== null) {
+					this.showGhostLabels = storedLabels !== '0';
+					this.ghostDisplayMode = this.showGhostLabels ? 'full' : 'sprites';
+				}
 			}
+			const storedSfx = window.localStorage.getItem(SFX_STORAGE_KEY);
+			if (storedSfx !== null) {
+				this.sfxEnabled = storedSfx !== '0';
+			}
+			raceSfx.enabled = this.sfxEnabled;
 			const storedCallsign = window.localStorage.getItem(CALLSIGN_STORAGE_KEY);
 			if (storedCallsign) {
 				const cleaned = sanitizeCallsign(storedCallsign);
@@ -1023,16 +1141,65 @@ export class RaceStore {
 
 	toggleGhostLabels() {
 		this.showGhostLabels = !this.showGhostLabels;
+		this.ghostDisplayMode = this.showGhostLabels ? 'full' : 'sprites';
 		if (!this.showGhostLabels) {
 			this.ghostMarkers = [];
 		}
 		if (typeof window !== 'undefined') {
 			try {
 				window.localStorage.setItem(GHOST_LABELS_STORAGE_KEY, this.showGhostLabels ? '1' : '0');
+				window.localStorage.setItem(GHOST_MODE_STORAGE_KEY, this.ghostDisplayMode);
 			} catch {
 				// Ignore storage errors
 			}
 		}
+	}
+
+	cycleGhostDisplayMode() {
+		const order: GhostDisplayMode[] = ['full', 'sprites', 'hidden'];
+		const next = order[(order.indexOf(this.ghostDisplayMode) + 1) % order.length];
+		this.ghostDisplayMode = next;
+		this.showGhostLabels = next === 'full';
+		if (next !== 'full') {
+			this.ghostMarkers = [];
+		}
+		if (next === 'hidden') {
+			this.bridge.clearAllGhosts();
+		} else {
+			for (const p of this.players) {
+				if (p.playerId !== this.selfId) {
+					this.bridge.setGhostAppearance(p.playerId, p.color[0], p.color[1], p.color[2], p.alpha);
+				}
+			}
+		}
+		if (typeof window !== 'undefined') {
+			try {
+				window.localStorage.setItem(GHOST_MODE_STORAGE_KEY, next);
+				window.localStorage.setItem(GHOST_LABELS_STORAGE_KEY, this.showGhostLabels ? '1' : '0');
+			} catch {
+				// Ignore storage errors
+			}
+		}
+	}
+
+	toggleSfx() {
+		this.sfxEnabled = !this.sfxEnabled;
+		raceSfx.enabled = this.sfxEnabled;
+		if (typeof window !== 'undefined') {
+			try {
+				window.localStorage.setItem(SFX_STORAGE_KEY, this.sfxEnabled ? '1' : '0');
+			} catch {
+				// Ignore storage errors
+			}
+		}
+	}
+
+	dismissPodium() {
+		this.podiumDismissed = true;
+	}
+
+	openPodium() {
+		this.podiumDismissed = false;
 	}
 
 	async initWasm(canvas: HTMLCanvasElement) {
@@ -1444,7 +1611,14 @@ export class RaceStore {
 						(msg.player.runStartAt ?? null) !== null
 					) {
 						this.pushPeerNotification(createPeerJoinedNotification(msg.player));
+						raceSfx.playPeerJoin();
 					}
+				} else if (
+					!this.practiceMode &&
+					(prev?.graceDeadlineAt ?? null) === null &&
+					(msg.player.graceDeadlineAt ?? null) !== null
+				) {
+					raceSfx.playGraceWarn();
 				}
 				break;
 			}
@@ -1676,6 +1850,8 @@ export class RaceStore {
 
 				this.bridge.setGameDifficulty(this.difficulty);
 				this.syncCompetitiveMenuLock();
+				this.podiumDismissed = false;
+				this.lastCountdownSec = 0;
 				if (!this.engineStarted && this.hasEpisodeAssets) {
 					this.launchEngine();
 				}
@@ -1690,6 +1866,8 @@ export class RaceStore {
 				this.status = 'lobby';
 				this.raceStartAt = null;
 				this.rngSeed = null;
+				this.podiumDismissed = false;
+				this.lastCountdownSec = 0;
 				this.resetPauseClock();
 				this.clearPeerNotifications();
 				this.players = this.players.map((p) => ({
@@ -1705,6 +1883,11 @@ export class RaceStore {
 					levelSplits: {},
 					finishedMs: null,
 					runStartAt: null,
+					isPaused: false,
+					pausedTotalMs: 0,
+					pauseStartedAt: null,
+					graceDeadlineAt: null,
+					graceReason: null,
 					droppedOut: false,
 					dnfReason: null
 				}));
@@ -1738,14 +1921,16 @@ export class RaceStore {
 						y: msg.y
 					}
 				};
-				this.bridge.updateRemoteGhost(
-					msg.playerId,
-					msg.levelId,
-					msg.x,
-					msg.y,
-					msg.spriteFrame,
-					msg.direction
-				);
+				if (this.ghostDisplayMode !== 'hidden') {
+					this.bridge.updateRemoteGhost(
+						msg.playerId,
+						msg.levelId,
+						msg.x,
+						msg.y,
+						msg.spriteFrame,
+						msg.direction
+					);
+				}
 				break;
 			}
 
@@ -1767,10 +1952,22 @@ export class RaceStore {
 					return updatedPlayer;
 				});
 
+				if (
+					!this.practiceMode &&
+					msg.playerId === this.selfId &&
+					(prev?.finishedMs ?? null) === null &&
+					msg.finishedMs !== null
+				) {
+					raceSfx.playRaceFinish();
+				}
+
 				if (!this.practiceMode && this.status !== 'lobby' && updatedPlayer) {
 					const clears = detectPeerStageClears(prev, updatedPlayer, this.selfId, this.raceMode);
 					for (const ev of clears) {
 						this.pushPeerNotification(ev);
+					}
+					if (clears.length > 0) {
+						raceSfx.playPeerClear();
 					}
 				}
 				break;
@@ -1927,11 +2124,18 @@ export class RaceStore {
 				const remaining = this.raceStartAt - serverNow;
 				if (remaining <= 0) {
 					this.status = 'racing';
+					this.lastCountdownSec = 0;
+					raceSfx.playRaceGo();
 					this.bridge.setCountdownRemainingMs(0);
 					if (this.isPaused && this.pauseStartedAtMs === null) {
 						this.pauseStartedAtMs = this.nowMs;
 					}
 				} else {
+					const sec = Math.ceil(remaining / 1000);
+					if (sec !== this.lastCountdownSec && sec > 0 && sec <= 10) {
+						this.lastCountdownSec = sec;
+						raceSfx.playCountdownTick();
+					}
 					this.bridge.setCountdownRemainingMs(remaining);
 				}
 			}

@@ -3,7 +3,8 @@
 	import type { RaceStore } from '../net/raceStore.svelte';
 	import { saveStateVault } from '../practice/saveStateVault.svelte';
 	import { formatMoveBindingLabel, formatSdlKeyLabel } from '../input/keybindings';
-	import { formatRaceClock } from '../theme/ega';
+	import { computeHighScoreRating } from '../scores/ranking';
+	import { formatRaceClock, rgbToHex } from '../theme/ega';
 	import GhostOverlay from './GhostOverlay.svelte';
 
 	interface Props {
@@ -20,6 +21,13 @@
 
 	const countdownSec = $derived(Math.ceil(store.countdownRemainingMs / 1000));
 	const hasQuickSave = $derived(saveStateVault.getQuickSave(store.episode) !== null);
+	const ghostModeLabel = $derived(
+		store.ghostDisplayMode === 'full'
+			? 'ALL'
+			: store.ghostDisplayMode === 'sprites'
+				? 'NO TAGS'
+				: 'OFF'
+	);
 	const moveLabel = $derived(formatMoveBindingLabel(store.activeBindings, store.browserOS));
 	const jumpLabel = $derived(formatSdlKeyLabel(store.activeBindings.jump, store.browserOS));
 	const pogoLabel = $derived(formatSdlKeyLabel(store.activeBindings.pogo, store.browserOS));
@@ -48,7 +56,7 @@
 
 	$effect(() => {
 		if (!canvasEl) return;
-		if (store.isRaceLockedOut || store.isLateArrivalPending) {
+		if (store.isRaceLockedOut || store.isLateArrivalPending || store.showResultsPodium) {
 			canvasEl.blur();
 			return;
 		}
@@ -78,8 +86,22 @@
 	});
 
 	function focusCanvas() {
-		if (store.isRaceLockedOut || store.isLateArrivalPending) return;
+		if (store.isRaceLockedOut || store.isLateArrivalPending || store.showResultsPodium) return;
 		canvasEl?.focus();
+	}
+
+	function handleToggleGhostMode() {
+		store.cycleGhostDisplayMode();
+		if (store.engineStarted) {
+			requestAnimationFrame(() => focusCanvas());
+		}
+	}
+
+	function handleToggleSfx() {
+		store.toggleSfx();
+		if (store.engineStarted) {
+			requestAnimationFrame(() => focusCanvas());
+		}
 	}
 
 	function isEditableTarget(target: EventTarget | null): boolean {
@@ -120,6 +142,33 @@
 				>
 					[ EXIT FULLSCREEN (\) ]
 				</button>
+				{#if !store.practiceMode}
+					<button
+						type="button"
+						class="dos-btn fs-btn"
+						title="Cycle Ghost Visibility (All / No Tags / Off)"
+						onclick={handleToggleGhostMode}
+					>
+						[ GHOSTS: {ghostModeLabel} ]
+					</button>
+					<button
+						type="button"
+						class="dos-btn fs-btn"
+						title="Toggle Race Sound Cues"
+						onclick={handleToggleSfx}
+					>
+						[ SFX: {store.sfxEnabled ? 'ON' : 'OFF'} ]
+					</button>
+					{#if store.podiumDismissed && (store.selfFinished || store.allRacersConcluded)}
+						<button
+							type="button"
+							class="dos-btn dos-btn--primary fs-btn"
+							onclick={() => store.openPodium()}
+						>
+							[ RESULTS ]
+						</button>
+					{/if}
+				{/if}
 				{#if store.practiceMode}
 					<button
 						type="button"
@@ -152,12 +201,18 @@
 			</div>
 
 			{#if !store.practiceMode}
-				<div class="fs-timer-pill" class:fs-timer-pill--paused={store.isPaused}>
+				<div
+					class="fs-timer-pill"
+					class:fs-timer-pill--paused={store.isPaused}
+					class:fs-timer-pill--finished={store.selfFinished}
+				>
 					{#if store.status === 'countdown' && store.countdownRemainingMs > 0}
 						<span class="ega-text-cyan">START IN {countdownSec}</span>
 					{:else}
 						<span class="fs-timer-value">{formatRaceClock(store.elapsedRaceMs)}</span>
-						{#if store.isPaused}
+						{#if store.selfFinished}
+							<span class="fs-finish-badge">[ FINISH ]</span>
+						{:else if store.isPaused}
 							<span class="fs-paused-badge">[ PAUSED ]</span>
 						{/if}
 					{/if}
@@ -172,7 +227,26 @@
 				</div>
 			{/if}
 
-			<div class="fs-spacer"></div>
+			<div class="fs-hud-right">
+				{#if !store.practiceMode && store.selfRank !== null && store.leaderGapLabel}
+					<div class="fs-rank-pill" class:fs-rank-pill--lead={store.selfRank === 1}>
+						<span>#{store.selfRank}/{store.activeRacerCount}</span>
+						<span class="fs-gap-sep">·</span>
+						<span>{store.leaderGapLabel}</span>
+					</div>
+				{/if}
+				{#if !store.practiceMode && store.selfGraceRemainingMs > 0 && !store.isRaceLockedOut}
+					<div
+						class="fs-grace-pill"
+						class:fs-grace-pill--urgent={store.selfGraceRemainingMs <= 60_000}
+						title={store.selfGraceReason === 'finisher'
+							? 'Racer finished — finish before timer expires'
+							: `${store.paceGapStages}+ stages behind the pack`}
+					>
+						[!] {formatGraceCountdown(store.selfGraceRemainingMs)}
+					</div>
+				{/if}
+			</div>
 		</div>
 	{:else}
 		<div class="dos-titlebar">
@@ -213,6 +287,23 @@
 					>
 						[ ]: Q-LOAD ]
 					</button>
+				{:else}
+					<button
+						type="button"
+						class="dos-btn"
+						title="Cycle Ghost Visibility (All / No Tags / Off)"
+						onclick={handleToggleGhostMode}
+					>
+						[ GHOSTS: {ghostModeLabel} ]
+					</button>
+					<button
+						type="button"
+						class="dos-btn"
+						title="Toggle Race Sound Cues"
+						onclick={handleToggleSfx}
+					>
+						[ SFX: {store.sfxEnabled ? 'ON' : 'OFF'} ]
+					</button>
 				{/if}
 				<button
 					type="button"
@@ -231,7 +322,7 @@
 			<div class="ega-text-red">&gt; WASM INIT ERROR: {initError}</div>
 		{/if}
 
-		{#if store.selfGraceRemainingMs > 0 && !store.isRaceLockedOut && !store.practiceMode}
+		{#if !store.isFullscreen && store.selfGraceRemainingMs > 0 && !store.isRaceLockedOut && !store.practiceMode}
 			<div
 				class="grace-banner"
 				class:grace-banner--urgent={store.selfGraceRemainingMs <= 60_000}
@@ -391,6 +482,120 @@
 						</div>
 					</div>
 				</div>
+			{:else if store.showResultsPodium}
+				<div class="canvas-overlay canvas-overlay--podium">
+					<div class="dos-window dos-window--dark overlay-card overlay-card--podium">
+						<div class="dos-titlebar">
+							{store.allRacersConcluded
+								? 'RACE COMPLETE — FINAL STANDINGS'
+								: store.selfRank !== null
+									? `YOU FINISHED #${store.selfRank}! — STANDINGS`
+									: 'RACE STANDINGS'}
+						</div>
+						<div class="dos-body overlay-body">
+							<div class="podium-table-wrap">
+								<table class="podium-table">
+									<thead>
+										<tr>
+											<th>#</th>
+											<th>RACER</th>
+											<th class="num">TIME / STATUS</th>
+											<th class="num">STG</th>
+											<th class="num">PTS</th>
+											<th class="num">RATING</th>
+										</tr>
+									</thead>
+									<tbody>
+										{#each store.rankedScoreboard as p, idx (p.playerId)}
+											{@const isSelf = p.playerId === store.selfId}
+											{@const isDnf = Boolean(p.droppedOut)}
+											{@const stagesCleared = store.getCompletedStageCount(p)}
+											{@const totalScore = store.getAccumulatedScore(p)}
+											{@const accumMs = store.getAccumulatedTimeMs(p)}
+											{@const rating = computeHighScoreRating({
+												score: totalScore,
+												timeMs: p.finishedMs ?? accumMs,
+												stagesCleared,
+												difficulty: store.difficulty,
+												raceMode: store.raceMode,
+												status: p.finishedMs !== null ? 'finished' : 'gameover'
+											}).total}
+											<tr class:podium-self={isSelf} class:podium-dnf={isDnf}>
+												<td>
+													{#if isDnf}
+														<span class="ega-text-red">-</span>
+													{:else if idx === 0}
+														<span class="ega-text-yellow">★ 1</span>
+													{:else}
+														<span>{idx + 1}</span>
+													{/if}
+												</td>
+												<td class="podium-racer">
+													<span style="color: {rgbToHex(p.color)}">[■]</span>
+													<span class="ega-text-white">{p.name}</span>
+													{#if isSelf}
+														<span class="ega-text-cyan">(YOU)</span>
+													{/if}
+												</td>
+												<td class="num">
+													{#if isDnf}
+														<span class="ega-text-red">DNF</span>
+													{:else if p.finishedMs !== null}
+														<span class="ega-text-green">{formatRaceClock(p.finishedMs)}</span>
+													{:else if accumMs !== null}
+														<span class="ega-text-yellow">{formatRaceClock(accumMs)}</span>
+													{:else}
+														<span class="ega-text-cyan">WAITING</span>
+													{/if}
+												</td>
+												<td class="num">{stagesCleared}</td>
+												<td class="num ega-text-cyan">{totalScore.toLocaleString('en-US')}</td>
+												<td class="num ega-text-green">{rating.toLocaleString('en-US')}</td>
+											</tr>
+										{/each}
+									</tbody>
+								</table>
+							</div>
+
+							<div class="overlay-btn-row">
+								{#if store.isHost}
+									<button
+										type="button"
+										class="dos-btn dos-btn--primary"
+										onclick={(e) => {
+											e.stopPropagation();
+											store.resetRace();
+										}}
+									>
+										[ NEW RACE / RESET ROOM ]
+									</button>
+								{/if}
+								<button
+									type="button"
+									class="dos-btn"
+									onclick={(e) => {
+										e.stopPropagation();
+										store.dismissPodium();
+									}}
+								>
+									[ SPECTATE / HIDE ]
+								</button>
+								{#if onLeaveRoom}
+									<button
+										type="button"
+										class="dos-btn dos-btn--danger"
+										onclick={(e) => {
+											e.stopPropagation();
+											onLeaveRoom();
+										}}
+									>
+										[ LEAVE ROOM ]
+									</button>
+								{/if}
+							</div>
+						</div>
+					</div>
+				</div>
 			{/if}
 
 			{#if store.status === 'countdown' && store.countdownRemainingMs > 0}
@@ -485,8 +690,19 @@
 		border-color: var(--ega-yellow);
 	}
 
+	.fs-timer-pill--finished {
+		border-color: var(--ega-lgreen);
+	}
+
 	.fs-timer-value {
 		color: var(--ega-yellow);
+	}
+
+	.fs-finish-badge {
+		font-family: inherit;
+		font-size: 12px;
+		font-weight: 700;
+		color: var(--ega-lgreen);
 	}
 
 	.fs-paused-badge {
@@ -494,6 +710,55 @@
 		font-size: 12px;
 		font-weight: 700;
 		color: var(--ega-lred);
+	}
+
+	.fs-hud-right {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.fs-rank-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 2px 8px;
+		background-color: var(--ega-black);
+		border: 1px solid var(--ega-lcyan);
+		color: var(--ega-lcyan);
+		font-size: 11px;
+		font-weight: 700;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		max-width: 280px;
+	}
+
+	.fs-rank-pill--lead {
+		border-color: var(--ega-lgreen);
+		color: var(--ega-lgreen);
+	}
+
+	.fs-gap-sep {
+		color: var(--ega-dgrey);
+	}
+
+	.fs-grace-pill {
+		padding: 2px 8px;
+		background-color: var(--ega-yellow);
+		color: var(--ega-black);
+		border: 1px solid var(--ega-lred);
+		font-size: 11px;
+		font-weight: 700;
+		white-space: nowrap;
+	}
+
+	.fs-grace-pill--urgent {
+		background-color: var(--ega-red);
+		color: var(--ega-white);
+		border-color: var(--ega-yellow);
 	}
 
 	.fs-save-toast {
@@ -517,10 +782,6 @@
 	.fs-save-toast--err {
 		color: var(--ega-lred);
 		border-color: var(--ega-lred);
-	}
-
-	.fs-spacer {
-		min-width: 0;
 	}
 
 	.fs-body {
@@ -577,10 +838,70 @@
 		background-color: rgba(16, 0, 0, 0.84);
 	}
 
+	.canvas-overlay--podium {
+		pointer-events: auto;
+		z-index: 18;
+		background-color: rgba(0, 6, 20, 0.86);
+	}
+
 	.overlay-card {
 		max-width: 440px;
 		text-align: center;
 		pointer-events: auto;
+	}
+
+	.overlay-card--podium {
+		max-width: 560px;
+		width: 100%;
+		border-color: var(--ega-yellow);
+	}
+
+	.podium-table-wrap {
+		width: 100%;
+		overflow-x: auto;
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-lcyan);
+		padding: 6px;
+	}
+
+	.podium-table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 11px;
+		text-align: left;
+	}
+
+	.podium-table th {
+		color: var(--ega-yellow);
+		border-bottom: 1px solid var(--ega-lcyan);
+		padding: 3px 5px;
+		white-space: nowrap;
+	}
+
+	.podium-table td {
+		padding: 4px 5px;
+		border-bottom: 1px dashed var(--ega-dgrey);
+		white-space: nowrap;
+	}
+
+	.podium-table th.num,
+	.podium-table td.num {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.podium-racer {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.podium-self td {
+		background-color: #000055;
+	}
+
+	.podium-dnf td {
+		opacity: 0.68;
 	}
 
 	.overlay-card--dnf {
