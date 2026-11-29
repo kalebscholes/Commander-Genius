@@ -146,6 +146,18 @@ export class RaceStore {
 	showGhostLabels = $state(true);
 	sfxEnabled = $state(true);
 	podiumDismissed = $state(false);
+	activeStageSummary = $state<{
+		episode: VorticonEpisode;
+		levelId: number;
+		enemiesKilled: number;
+		totalEnemies: number;
+		pointsCollected: number;
+		itemsCollected: number;
+		shotsFired: number;
+		lives: number;
+		livesDelta: number;
+		splitMs: number | null;
+	} | null>(null);
 	crtScanlines = $state(true);
 	worldMap = $state<WorldMapData | null>(null);
 	peerWorldPos = $state<Record<number, { levelId: number; x: number; y: number }>>({});
@@ -670,6 +682,9 @@ export class RaceStore {
 	}
 
 	disconnect() {
+		this.dismissStageSummary();
+		this.trackedStageLevelId = -1;
+		this.trackedStageEnteredAtMs = null;
 		if (this.telemetryTimer) {
 			clearInterval(this.telemetryTimer);
 			this.telemetryTimer = null;
@@ -1198,12 +1213,24 @@ export class RaceStore {
 		}
 	}
 
+	private stageSummaryTimer: ReturnType<typeof setTimeout> | null = null;
+	private trackedStageLevelId = -1;
+	private trackedStageEnteredAtMs: number | null = null;
+
 	dismissPodium() {
 		this.podiumDismissed = true;
 	}
 
 	openPodium() {
 		this.podiumDismissed = false;
+	}
+
+	dismissStageSummary() {
+		if (this.stageSummaryTimer !== null) {
+			clearTimeout(this.stageSummaryTimer);
+			this.stageSummaryTimer = null;
+		}
+		this.activeStageSummary = null;
 	}
 
 	async initWasm(canvas: HTMLCanvasElement) {
@@ -2073,14 +2100,58 @@ export class RaceStore {
 				}
 			}
 
+			if (snap.inGameplay && snap.levelId > 0) {
+				if (this.trackedStageLevelId !== snap.levelId) {
+					this.trackedStageLevelId = snap.levelId;
+					this.trackedStageEnteredAtMs = Date.now();
+				}
+			} else if (!snap.inGameplay || snap.levelId <= 0) {
+				if (snap.scoreboardSeq === this.lastScoreboardSeq) {
+					this.trackedStageLevelId = -1;
+					this.trackedStageEnteredAtMs = null;
+				}
+			}
+
 			if (snap.scoreboardSeq !== this.lastScoreboardSeq) {
 				this.lastScoreboardSeq = snap.scoreboardSeq;
+				const ep =
+					snap.episode === 1 || snap.episode === 2 || snap.episode === 3
+						? (snap.episode as VorticonEpisode)
+						: this.episode;
+
+				if (snap.lastCompletedLevel > 0) {
+					const completedLvl = snap.lastCompletedLevel;
+					const existingSplit = this.selfPlayer?.levelSplits[completedLvl]?.durationMs ?? null;
+					const localElapsed =
+						this.trackedStageLevelId === completedLvl && this.trackedStageEnteredAtMs !== null
+							? Math.max(0, Date.now() - this.trackedStageEnteredAtMs)
+							: null;
+
+					if (this.stageSummaryTimer !== null) {
+						clearTimeout(this.stageSummaryTimer);
+					}
+					this.activeStageSummary = {
+						episode: ep,
+						levelId: completedLvl,
+						enemiesKilled: Math.max(0, snap.lastLevelEnemiesKilled),
+						totalEnemies: Math.max(0, snap.lastLevelTotalEnemies),
+						pointsCollected: Math.max(0, snap.lastLevelPointsCollected),
+						itemsCollected: Math.max(0, snap.lastLevelItemsCollected),
+						shotsFired: Math.max(0, snap.lastLevelShotsFired),
+						lives: Math.max(0, snap.lives),
+						livesDelta: snap.lastLevelLivesDelta,
+						splitMs: existingSplit ?? localElapsed
+					};
+					this.trackedStageLevelId = -1;
+					this.trackedStageEnteredAtMs = null;
+					this.stageSummaryTimer = setTimeout(() => {
+						this.activeStageSummary = null;
+						this.stageSummaryTimer = null;
+					}, 7000);
+				}
+
 				if (!this.practiceMode && !this.selfDroppedOut && snap.lastCompletedLevel === 0 && snap.score > 0) {
 					const isGameOver = (snap.itemsMask & (1 << 5)) !== 0;
-					const ep =
-						snap.episode === 1 || snap.episode === 2 || snap.episode === 3
-							? (snap.episode as VorticonEpisode)
-							: this.episode;
 					const recordInput = {
 						episode: ep,
 						playerName: this.localName,

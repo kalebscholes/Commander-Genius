@@ -17,6 +17,7 @@
 #include <base/audio/music/CMusic.h>
 #include "graphics/GsGraphics.h"
 #include "engine/core/CPhysicsSettings.h"
+#include "web_bridge/CGhostPlayer.h"
 
 #define PDIEFRAME             22
 
@@ -768,6 +769,7 @@ void CPlayer::raygun()
                 CPhysicsSettings &Physics = gBehaviorEngine.getPhysicsSettings();
                 if(!Physics.player.infiniteAmmo)
                     inventory.charges--;
+                WebBridge::notifyShotFired();
 				pShowDir = pDir;
 				
                 playSound( GameSound::KEEN_FIRE );

@@ -75,4 +75,8 @@ namespace WebBridge
     void notifyLevelStartFromGame(int level_id);
     void notifyScoreboardEvent(int completed_level, int score, bool is_game_over);
     void notifyControlsChanged();
+    void resetLevelStats(int level_id, int start_lives);
+    void notifyShotFired();
+    void notifyBonusCollected(int points);
+    void notifyLevelCompletedStats(int level_id, int enemies_killed, int total_enemies, int final_lives);
 }

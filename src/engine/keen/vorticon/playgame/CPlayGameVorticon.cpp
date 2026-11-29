@@ -189,6 +189,11 @@ bool CPlayGameVorticon::init()
 
     setupPlayers();
 
+    if (mMap && !mMap->m_worldmap && m_Level > 0 && !m_Player.empty())
+    {
+        WebBridge::resetLevelStats(m_Level, m_Player[0].inventory.lives);
+    }
+
     // Well, all players are living because they were newly spawn.
     gTimer.ResetSecondsTimer();
 

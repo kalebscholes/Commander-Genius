@@ -33,8 +33,14 @@ struct KeenTelemetry
     int32_t  last_completed_level;   // +15: 1..16 on stage clear, 0 on episode finish/gameover
     uint32_t controls_seq;           // +16: Increments whenever CInput bindings are changed/loaded
     uint32_t is_paused;              // +17: 1 when ESC menu or P pause dialog is active, 0 otherwise
-    uint32_t save_load_seq;          // +18: Increments when a save or load operation completes
-    int32_t  last_save_load_status;  // +19: 1=save ok, -1=save fail, 2=load ok, -2=load fail
+    uint32_t save_load_seq;               // +18: Increments when a save or load operation completes
+    int32_t  last_save_load_status;       // +19: 1=save ok, -1=save fail, 2=load ok, -2=load fail
+    int32_t  last_level_enemies_killed;   // +20: Killable enemies defeated in last completed level
+    int32_t  last_level_total_enemies;    // +21: Total killable enemies in last completed level
+    int32_t  last_level_points_collected; // +22: Bonus points collected in last completed level
+    int32_t  last_level_items_collected;  // +23: Bonus point items collected in last completed level
+    int32_t  last_level_shots_fired;      // +24: Raygun shots fired in last completed level
+    int32_t  last_level_lives_delta;      // +25: Net lives change in last completed level
 };
 
 constexpr int MAX_PROJECTED_GHOSTS = 16;

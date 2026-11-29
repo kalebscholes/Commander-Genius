@@ -36,6 +36,12 @@ export interface TelemetrySnapshot {
 	isPaused: boolean;
 	saveLoadSeq: number;
 	lastSaveLoadStatus: number;
+	lastLevelEnemiesKilled: number;
+	lastLevelTotalEnemies: number;
+	lastLevelPointsCollected: number;
+	lastLevelItemsCollected: number;
+	lastLevelShotsFired: number;
+	lastLevelLivesDelta: number;
 }
 
 interface EmscriptenFS {
@@ -542,7 +548,13 @@ export class KeenWasmBridge {
 			controlsSeq: u32[base + 16],
 			isPaused: u32[base + 17] !== 0,
 			saveLoadSeq: u32[base + 18],
-			lastSaveLoadStatus: i32[base + 19]
+			lastSaveLoadStatus: i32[base + 19],
+			lastLevelEnemiesKilled: i32[base + 20],
+			lastLevelTotalEnemies: i32[base + 21],
+			lastLevelPointsCollected: i32[base + 22],
+			lastLevelItemsCollected: i32[base + 23],
+			lastLevelShotsFired: i32[base + 24],
+			lastLevelLivesDelta: i32[base + 25]
 		};
 	}
 

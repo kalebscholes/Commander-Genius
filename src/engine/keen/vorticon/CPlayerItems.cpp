@@ -22,6 +22,7 @@
 #include <base/GsEventContainer.h>
 
 #include <fileio/KeenFiles.h>
+#include "web_bridge/CGhostPlayer.h"
 
 #define DOOR_YELLOW        2
 #define DOOR_RED           3
@@ -334,6 +335,7 @@ void CPlayer::getBonuspoints(int numpts, int mpx, int mpy)
 {
     playSound(GameSound::GET_BONUS);
 	incScore(numpts);
+	WebBridge::notifyBonusCollected(numpts);
 
 	int spr;
 	switch(numpts)

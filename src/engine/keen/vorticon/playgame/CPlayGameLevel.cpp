@@ -74,12 +74,41 @@ void CPlayGameVorticon::processInLevel()
 
 		// finished the level
 		if(m_Player[i].level_done == LEVEL_COMPLETE)
-		{	
+		{
+		    int enemiesKilled = 0;
+		    int totalEnemies = 0;
+		    for (const auto &obj : mSpriteObjectContainer)
+		    {
+		        if (!obj) continue;
+		        switch (obj->m_type)
+		        {
+		            case OBJ_YORP:
+		            case OBJ_GARG:
+		            case OBJ_VORT:
+		            case OBJ_SCRUB:
+		            case OBJ_VORTELITE:
+		            case OBJ_BABY:
+		            case OBJ_SPARK:
+		            case OBJ_FOOB:
+		            case OBJ_NINJA:
+		            case OBJ_MEEP:
+		            case OBJ_MOTHER:
+		                totalEnemies++;
+		                if (obj->dying || obj->mIsDead || !obj->exists || obj->mHealthPoints <= 0)
+		                {
+		                    enemiesKilled++;
+		                }
+		                break;
+		            default:
+		                break;
+		        }
+		    }
 		    if(!mSpriteObjectContainer.empty())
             {
                 mSpriteObjectContainer.clear();
             }
 			mpLevelCompleted[m_Level] = true;
+			WebBridge::notifyLevelCompletedStats(m_Level, enemiesKilled, totalEnemies, m_Player[i].inventory.lives);
 			WebBridge::notifyScoreboardEvent(m_Level, static_cast<int>(m_Player[i].inventory.score), false);
 			goBacktoMap();
 			break;

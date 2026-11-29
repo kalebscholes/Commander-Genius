@@ -4,7 +4,7 @@
 	import { saveStateVault } from '../practice/saveStateVault.svelte';
 	import { formatMoveBindingLabel, formatSdlKeyLabel } from '../input/keybindings';
 	import { computeHighScoreRating } from '../scores/ranking';
-	import { formatRaceClock, rgbToHex } from '../theme/ega';
+	import { formatLevelName, formatRaceClock, rgbToHex } from '../theme/ega';
 	import GhostOverlay from './GhostOverlay.svelte';
 
 	interface Props {
@@ -605,6 +605,70 @@
 					</div>
 				</div>
 			{/if}
+
+			{#if store.activeStageSummary && !store.showResultsPodium && !store.isRaceLockedOut}
+				{@const s = store.activeStageSummary}
+				{@const killPct = s.totalEnemies > 0 ? Math.round((s.enemiesKilled / s.totalEnemies) * 100) : 100}
+				<div class="stage-summary-wrap" role="status" aria-live="polite">
+					<div class="dos-window dos-window--dark stage-summary-card">
+						<div class="dos-titlebar stage-summary-bar">
+							<span>STAGE CLEARED — {formatLevelName(s.episode, s.levelId)}</span>
+							<div class="stage-summary-right">
+								{#if s.splitMs !== null}
+									<span class="stage-summary-time">{formatRaceClock(s.splitMs)}</span>
+								{/if}
+								<button
+									type="button"
+									class="dos-btn dos-btn--sm stage-summary-close"
+									aria-label="Dismiss stage summary"
+									onclick={(e) => {
+										e.stopPropagation();
+										store.dismissStageSummary();
+										requestAnimationFrame(() => focusCanvas());
+									}}
+								>
+									[ × ]
+								</button>
+							</div>
+						</div>
+						<div class="dos-body stage-summary-grid">
+							<div class="stage-stat">
+								<span class="stage-stat-label">ENEMIES</span>
+								<span class="stage-stat-val ega-text-yellow">
+									{s.enemiesKilled}/{s.totalEnemies}
+									{#if s.totalEnemies > 0}
+										<span class="stage-stat-sub">({killPct}%)</span>
+									{/if}
+								</span>
+							</div>
+							<div class="stage-stat">
+								<span class="stage-stat-label">POINTS</span>
+								<span class="stage-stat-val ega-text-cyan">
+									+{s.pointsCollected.toLocaleString('en-US')}
+									{#if s.itemsCollected > 0}
+										<span class="stage-stat-sub">({s.itemsCollected} ITEMS)</span>
+									{/if}
+								</span>
+							</div>
+							<div class="stage-stat">
+								<span class="stage-stat-label">SHOTS FIRED</span>
+								<span class="stage-stat-val ega-text-white">{s.shotsFired}</span>
+							</div>
+							<div class="stage-stat">
+								<span class="stage-stat-label">LIVES</span>
+								<span class="stage-stat-val ega-text-green">
+									{s.lives}
+									{#if s.livesDelta !== 0}
+										<span class="stage-stat-sub" class:ega-text-red={s.livesDelta < 0}>
+											({s.livesDelta > 0 ? `+${s.livesDelta}` : s.livesDelta})
+										</span>
+									{/if}
+								</span>
+							</div>
+						</div>
+					</div>
+				</div>
+			{/if}
 		</div>
 
 		{#if !store.isFullscreen}
@@ -1039,5 +1103,88 @@
 		color: var(--ega-white);
 		background-color: var(--ega-red);
 		border-color: var(--ega-yellow);
+	}
+
+	.stage-summary-wrap {
+		position: absolute;
+		left: 12px;
+		right: 12px;
+		bottom: 12px;
+		z-index: 15;
+		display: flex;
+		justify-content: center;
+		pointer-events: none;
+	}
+
+	.stage-summary-card {
+		width: min(520px, 100%);
+		background-color: rgba(5, 8, 20, 0.94);
+		border-color: var(--ega-yellow);
+		box-shadow: 6px 6px 0 var(--ega-black);
+	}
+
+	.stage-summary-bar {
+		background-color: var(--ega-blue);
+		color: var(--ega-yellow);
+		font-size: 11px;
+		gap: 8px;
+	}
+
+	.stage-summary-right {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.stage-summary-time {
+		color: var(--ega-lgreen);
+		font-family: var(--font-vga);
+		font-size: 14px;
+	}
+
+	.stage-summary-close {
+		pointer-events: auto;
+	}
+
+	.stage-summary-grid {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 8px;
+		padding: 8px 10px;
+	}
+
+	.stage-stat {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: 5px 6px;
+		background-color: var(--ega-black);
+		border: 1px solid var(--ega-dgrey);
+	}
+
+	.stage-stat-label {
+		font-size: 10px;
+		color: var(--ega-lgrey);
+		letter-spacing: 0.04em;
+	}
+
+	.stage-stat-val {
+		font-family: var(--font-vga);
+		font-size: 16px;
+		line-height: 1.15;
+		font-weight: 700;
+	}
+
+	.stage-stat-sub {
+		font-family: var(--font-dos);
+		font-size: 10px;
+		font-weight: 400;
+		margin-left: 2px;
+	}
+
+	@media (max-width: 640px) {
+		.stage-summary-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
 </style>

@@ -45,8 +45,20 @@ namespace
         0u,  // controls_seq
         0u,  // is_paused
         0u,  // save_load_seq
-        0    // last_save_load_status
+        0,   // last_save_load_status
+        0,   // last_level_enemies_killed
+        0,   // last_level_total_enemies
+        0,   // last_level_points_collected
+        0,   // last_level_items_collected
+        0,   // last_level_shots_fired
+        0    // last_level_lives_delta
     };
+
+    int g_level_stats_level_id = -1;
+    int g_level_start_lives = 3;
+    int g_level_points_collected = 0;
+    int g_level_items_collected = 0;
+    int g_level_shots_fired = 0;
 
     struct ControlsCallbackRegistrar
     {
@@ -1013,6 +1025,43 @@ void notifyScoreboardEvent(int completed_level, int score, bool is_game_over)
 void notifyControlsChanged()
 {
     g_telemetry.controls_seq++;
+}
+
+void resetLevelStats(int level_id, int start_lives)
+{
+    g_level_stats_level_id = level_id;
+    g_level_start_lives = start_lives;
+    g_level_points_collected = 0;
+    g_level_items_collected = 0;
+    g_level_shots_fired = 0;
+}
+
+void notifyShotFired()
+{
+    if (g_level_stats_level_id > 0)
+    {
+        g_level_shots_fired++;
+    }
+}
+
+void notifyBonusCollected(int points)
+{
+    if (g_level_stats_level_id > 0 && points > 0)
+    {
+        g_level_points_collected += points;
+        g_level_items_collected++;
+    }
+}
+
+void notifyLevelCompletedStats(int level_id, int enemies_killed, int total_enemies, int final_lives)
+{
+    g_telemetry.last_level_enemies_killed = std::max(0, enemies_killed);
+    g_telemetry.last_level_total_enemies = std::max(g_telemetry.last_level_enemies_killed, total_enemies);
+    g_telemetry.last_level_points_collected = (g_level_stats_level_id == level_id) ? g_level_points_collected : 0;
+    g_telemetry.last_level_items_collected = (g_level_stats_level_id == level_id) ? g_level_items_collected : 0;
+    g_telemetry.last_level_shots_fired = (g_level_stats_level_id == level_id) ? g_level_shots_fired : 0;
+    g_telemetry.last_level_lives_delta = (g_level_stats_level_id == level_id) ? (final_lives - g_level_start_lives) : 0;
+    g_level_stats_level_id = -1;
 }
 
 } // namespace WebBridge
