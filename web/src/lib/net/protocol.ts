@@ -22,6 +22,7 @@ export interface HighScoreEntry {
 	status: 'finished' | 'gameover';
 	achievedAt: number;
 	roomId?: string;
+	rating?: number;
 }
 
 export interface LevelSplit {

@@ -1,6 +1,12 @@
 <script lang="ts">
-	import type { VorticonEpisode } from '../net/protocol';
+	import type { RaceMode, VorticonEpisode } from '../net/protocol';
 	import { highScoresStore } from '../scores/highScores.svelte';
+	import {
+		compareHighScores,
+		formatRatingBreakdownTooltip,
+		getEntryRating,
+		type HighScoreSortKey
+	} from '../scores/ranking';
 	import { DIFFICULTY_META, EPISODE_META, formatRaceClock } from '../theme/ega';
 
 	interface Props {
@@ -13,6 +19,8 @@
 
 	let sourceTab = $state<'server' | 'local'>('server');
 	let activeEpisode = $state<VorticonEpisode>(1);
+	let sortBy = $state<HighScoreSortKey>('overall');
+	let modeFilter = $state<'all' | RaceMode>('all');
 	let confirmClear = $state(false);
 
 	$effect(() => {
@@ -30,6 +38,14 @@
 			? highScoresStore.serverScores[activeEpisode]
 			: highScoresStore.localScores[activeEpisode]
 	);
+
+	const displayedEntries = $derived.by(() => {
+		const filtered =
+			modeFilter === 'all'
+				? activeEntries
+				: activeEntries.filter((e) => e.raceMode === modeFilter);
+		return [...filtered].sort((a, b) => compareHighScores(a, b, sortBy));
+	});
 
 	function formatDate(ts: number): string {
 		try {
@@ -154,6 +170,73 @@
 					{/each}
 				</div>
 
+				<!-- Sort View & Mode Filter Bar -->
+				<div class="hs-filters">
+					<div class="filter-group">
+						<span class="filter-label">SORT:</span>
+						<button
+							type="button"
+							class="dos-btn filter-btn"
+							class:dos-btn--active={sortBy === 'overall'}
+							onclick={() => (sortBy = 'overall')}
+						>
+							[ OVERALL ]
+						</button>
+						<button
+							type="button"
+							class="dos-btn filter-btn"
+							class:dos-btn--active={sortBy === 'time'}
+							onclick={() => (sortBy = 'time')}
+						>
+							[ FASTEST ]
+						</button>
+						<button
+							type="button"
+							class="dos-btn filter-btn"
+							class:dos-btn--active={sortBy === 'score'}
+							onclick={() => (sortBy = 'score')}
+						>
+							[ POINTS ]
+						</button>
+						<button
+							type="button"
+							class="dos-btn filter-btn"
+							class:dos-btn--active={sortBy === 'stages'}
+							onclick={() => (sortBy = 'stages')}
+						>
+							[ STAGES ]
+						</button>
+					</div>
+
+					<div class="filter-group">
+						<span class="filter-label">MODE:</span>
+						<button
+							type="button"
+							class="dos-btn filter-btn"
+							class:dos-btn--active={modeFilter === 'all'}
+							onclick={() => (modeFilter = 'all')}
+						>
+							[ ALL ]
+						</button>
+						<button
+							type="button"
+							class="dos-btn filter-btn"
+							class:dos-btn--active={modeFilter === 'full_episode'}
+							onclick={() => (modeFilter = 'full_episode')}
+						>
+							[ FULL ]
+						</button>
+						<button
+							type="button"
+							class="dos-btn filter-btn"
+							class:dos-btn--active={modeFilter === 'level_by_level'}
+							onclick={() => (modeFilter = 'level_by_level')}
+						>
+							[ LVL ]
+						</button>
+					</div>
+				</div>
+
 				{#if sourceTab === 'server' && highScoresStore.serverError}
 					<div class="hs-error">
 						&gt; SERVER LEADERBOARD OFFLINE ({highScoresStore.serverError}) — SWITCH TO LOCAL
@@ -163,10 +246,13 @@
 
 				<!-- Ranked Table -->
 				<div class="hs-table-wrap">
-					{#if activeEntries.length === 0}
+					{#if displayedEntries.length === 0}
 						<div class="hs-empty">
 							{#if sourceTab === 'server' && highScoresStore.loadingServer}
 								LOADING SERVER HALL OF FAME...
+							{:else if activeEntries.length > 0 && modeFilter !== 'all'}
+								NO {modeFilter === 'full_episode' ? 'FULL EPISODE' : 'LEVEL-BY-LEVEL'} RUNS
+								RECORDED FOR {EPISODE_META[activeEpisode].code} YET.
 							{:else}
 								NO HIGH SCORES RECORDED FOR {EPISODE_META[activeEpisode].code} YET. COMPLETE A RUN
 								OR REACH GAME OVER TO CLAIM #1!
@@ -178,18 +264,20 @@
 								<tr>
 									<th>#</th>
 									<th>COMMANDER</th>
-									<th class="num">SCORE</th>
-									<th class="num">TIME</th>
+									<th class="num" class:sort-active={sortBy === 'overall'}>RATING</th>
+									<th class="num" class:sort-active={sortBy === 'score'}>SCORE</th>
+									<th class="num" class:sort-active={sortBy === 'time'}>TIME</th>
 									<th>DIFF</th>
-									<th class="num">STG</th>
+									<th class="num" class:sort-active={sortBy === 'stages'}>STG</th>
 									<th>MODE</th>
 									<th>STATUS</th>
 									<th class="num">DATE</th>
 								</tr>
 							</thead>
 							<tbody>
-								{#each activeEntries as entry, idx (entry.id)}
+								{#each displayedEntries as entry, idx (entry.id)}
 									{@const diffMeta = DIFFICULTY_META[entry.difficulty] ?? DIFFICULTY_META[2]}
+									{@const rating = getEntryRating(entry)}
 									<tr class:rank-top={idx === 0}>
 										<td class="rank-col">
 											{#if idx === 0}
@@ -203,6 +291,12 @@
 											{/if}
 										</td>
 										<td class="ega-text-white name-col">{entry.playerName}</td>
+										<td
+											class="num ega-text-green rating-col"
+											title={formatRatingBreakdownTooltip(entry)}
+										>
+											{rating.toLocaleString('en-US')}
+										</td>
 										<td class="num ega-text-yellow">
 											{entry.score.toLocaleString('en-US')}
 										</td>
@@ -235,7 +329,7 @@
 							? 'SHARED SERVER HALL OF FAME (TOP 25 / EPISODE)'
 							: 'SAVED LOCALLY IN THIS BROWSER (TOP 25 / EPISODE)'}
 					</span>
-					<span>AUTO-RECORDED ON EPISODE CLEAR &amp; GAME OVER</span>
+					<span>RATING = (STAGES + PTS + SPEED + CLEAR) × DIFF · HOVER RATING FOR BREAKDOWN</span>
 				</div>
 			</div>
 		</div>
@@ -306,6 +400,36 @@
 		font-size: 11px;
 	}
 
+	.hs-filters {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 8px;
+		background-color: var(--ega-black);
+		border: 1px solid var(--ega-dgrey);
+	}
+
+	.filter-group {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 5px;
+	}
+
+	.filter-label {
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--ega-lcyan);
+		margin-right: 2px;
+	}
+
+	.filter-btn {
+		font-size: 10px;
+		padding: 2px 6px;
+	}
+
 	.hs-error {
 		padding: 6px 8px;
 		background-color: var(--ega-black);
@@ -344,6 +468,17 @@
 		border-bottom: 2px solid var(--ega-lcyan);
 		padding: 4px 6px;
 		white-space: nowrap;
+	}
+
+	.hs-table th.sort-active {
+		color: var(--ega-lcyan);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+
+	.rating-col {
+		font-weight: 700;
+		cursor: help;
 	}
 
 	.hs-table td {

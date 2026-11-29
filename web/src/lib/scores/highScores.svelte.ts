@@ -1,4 +1,5 @@
 import type { GameDifficulty, HighScoreEntry, RaceMode, VorticonEpisode } from '../net/protocol';
+import { compareHighScores, computeHighScoreRating, getEntryRating } from './ranking';
 
 const LOCAL_STORAGE_KEY = 'cg_high_scores_v1';
 const MAX_LOCAL_ENTRIES = 25;
@@ -21,15 +22,11 @@ function createEmptyBoard(): HighScoreBoard {
 	return { 1: [], 2: [], 3: [] };
 }
 
-function compareScores(a: HighScoreEntry, b: HighScoreEntry): number {
-	if (b.score !== a.score) return b.score - a.score;
-	if (a.timeMs !== null && b.timeMs !== null && a.timeMs !== b.timeMs) {
-		return a.timeMs - b.timeMs;
-	}
-	if (a.timeMs !== null && b.timeMs === null) return -1;
-	if (a.timeMs === null && b.timeMs !== null) return 1;
-	if (b.stagesCleared !== a.stagesCleared) return b.stagesCleared - a.stagesCleared;
-	return a.achievedAt - b.achievedAt;
+function withComputedRating(entry: HighScoreEntry): HighScoreEntry {
+	return {
+		...entry,
+		rating: computeHighScoreRating(entry).total
+	};
 }
 
 function buildApiBaseUrl(): string {
@@ -78,7 +75,10 @@ class HighScoresStore {
 			for (const ep of [1, 2, 3] as VorticonEpisode[]) {
 				const list = parsed[String(ep)];
 				if (Array.isArray(list)) {
-					next[ep] = [...list].sort(compareScores).slice(0, MAX_LOCAL_ENTRIES);
+					next[ep] = list
+						.map(withComputedRating)
+						.sort((a, b) => compareHighScores(a, b, 'overall'))
+						.slice(0, MAX_LOCAL_ENTRIES);
 				}
 			}
 			this.localScores = next;
@@ -100,8 +100,9 @@ class HighScoresStore {
 		this.init();
 		if (!Number.isFinite(input.score) || input.score <= 0) return null;
 
-		const prevBest = this.localScores[input.episode][0]?.score ?? 0;
-		const entry: HighScoreEntry = {
+		const prevTop = this.localScores[input.episode][0];
+		const prevBestRating = prevTop ? getEntryRating(prevTop) : 0;
+		const baseEntry: HighScoreEntry = {
 			id:
 				typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
 					? crypto.randomUUID()
@@ -120,9 +121,10 @@ class HighScoresStore {
 			achievedAt: Date.now(),
 			roomId: input.roomId
 		};
+		const entry = withComputedRating(baseEntry);
 
 		const sorted = [...this.localScores[input.episode], entry]
-			.sort(compareScores)
+			.sort((a, b) => compareHighScores(a, b, 'overall'))
 			.slice(0, MAX_LOCAL_ENTRIES);
 		this.localScores = {
 			...this.localScores,
@@ -130,7 +132,7 @@ class HighScoresStore {
 		};
 		this.persistLocal();
 
-		const isNewPersonalBest = entry.score > prevBest;
+		const isNewPersonalBest = (entry.rating ?? 0) > prevBestRating;
 		const outcome = { entry, isNewPersonalBest };
 		this.lastLocalRecord = outcome;
 		return outcome;
@@ -150,9 +152,12 @@ class HighScoresStore {
 	}
 
 	applyServerUpdate(episode: VorticonEpisode, entries: HighScoreEntry[]) {
+		const normalized = entries
+			.map(withComputedRating)
+			.sort((a, b) => compareHighScores(a, b, 'overall'));
 		this.serverScores = {
 			...this.serverScores,
-			[episode]: [...entries]
+			[episode]: normalized
 		};
 		this.serverError = null;
 	}

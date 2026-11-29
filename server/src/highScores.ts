@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { compareHighScores, computeHighScoreRating } from "./highScoreRanking.js";
 import type {
   GameDifficulty,
   HighScoreEntry,
@@ -55,19 +56,6 @@ function sanitizeRoomId(raw: unknown): string | undefined {
   return cleaned || undefined;
 }
 
-function compareEntries(a: HighScoreEntry, b: HighScoreEntry): number {
-  if (b.score !== a.score) return b.score - a.score;
-  if (a.timeMs !== null && b.timeMs !== null && a.timeMs !== b.timeMs) {
-    return a.timeMs - b.timeMs;
-  }
-  if (a.timeMs !== null && b.timeMs === null) return -1;
-  if (a.timeMs === null && b.timeMs !== null) return 1;
-  if (b.stagesCleared !== a.stagesCleared) {
-    return b.stagesCleared - a.stagesCleared;
-  }
-  return a.achievedAt - b.achievedAt;
-}
-
 export class HighScoreStore {
   private readonly filePath: string;
   private board: HighScoreBoard = { 1: [], 2: [], 3: [] };
@@ -87,8 +75,8 @@ export class HighScoreStore {
         if (Array.isArray(list)) {
           const valid = list
             .filter((item): item is HighScoreEntry => Boolean(item && typeof item === "object"))
-            .map(
-              (item): HighScoreEntry => ({
+            .map((item): HighScoreEntry => {
+              const normalized: HighScoreEntry = {
                 id: typeof item.id === "string" && item.id ? item.id : randomUUID(),
                 episode: ep,
                 playerName: sanitizePlayerName(item.playerName),
@@ -111,9 +99,13 @@ export class HighScoreStore {
                     ? item.achievedAt
                     : Date.now(),
                 roomId: sanitizeRoomId(item.roomId),
-              })
-            )
-            .sort(compareEntries)
+              };
+              return {
+                ...normalized,
+                rating: computeHighScoreRating(normalized).total,
+              };
+            })
+            .sort((a, b) => compareHighScores(a, b, "overall"))
             .slice(0, MAX_ENTRIES_PER_EPISODE);
           this.board[ep] = valid;
         }
@@ -152,7 +144,7 @@ export class HighScoreStore {
     const rawScore = typeof input.score === "number" ? input.score : Number(input.score);
     if (!Number.isFinite(rawScore) || rawScore <= 0) return null;
 
-    const entry: HighScoreEntry = {
+    const baseEntry: HighScoreEntry = {
       id: randomUUID(),
       episode: input.episode,
       playerName: sanitizePlayerName(input.playerName),
@@ -171,9 +163,13 @@ export class HighScoreStore {
       achievedAt: Date.now(),
       roomId: sanitizeRoomId(input.roomId),
     };
+    const entry: HighScoreEntry = {
+      ...baseEntry,
+      rating: computeHighScoreRating(baseEntry).total,
+    };
 
     const next = [...this.board[input.episode], entry]
-      .sort(compareEntries)
+      .sort((a, b) => compareHighScores(a, b, "overall"))
       .slice(0, MAX_ENTRIES_PER_EPISODE);
 
     this.board[input.episode] = next;
