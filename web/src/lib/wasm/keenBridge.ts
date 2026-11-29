@@ -183,6 +183,8 @@ export class KeenWasmBridge {
 			this.onRuntimeError = onRuntimeError;
 		}
 		if (this.mod) {
+			if (canvas.width !== 640) canvas.width = 640;
+			if (canvas.height !== 480) canvas.height = 480;
 			this.mod.canvas = canvas;
 			return this.scanCachedEpisodes();
 		}

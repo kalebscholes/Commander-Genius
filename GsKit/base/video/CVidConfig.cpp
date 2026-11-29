@@ -42,6 +42,11 @@ void CVidConfig::reset()
     //m_Resolution.depth=16;
 #endif
     Fullscreen=true;
+#elif defined(__EMSCRIPTEN__)
+    mDisplayRect.dim.x = 640;
+    mDisplayRect.dim.y = 480;
+    mFullscreen = false;
+    mVSync = false;
 #else
     mDisplayRect.dim.x = 1920;
     mDisplayRect.dim.y = 1080;

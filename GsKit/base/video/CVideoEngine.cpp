@@ -260,6 +260,14 @@ bool CVideoEngine::createSurfaces(const GsRect<Uint16> &gamerect,
                                    SDL_PIXELFORMAT_ARGB8888,
                                    SDL_TEXTUREACCESS_STREAMING,
                                    texW, texH) );
+    if (mpMainScreenTexture)
+    {
+        SDL_SetTextureBlendMode(mpMainScreenTexture.get(), SDL_BLENDMODE_NONE);
+    }
+    else
+    {
+        std::fprintf(stderr, "SDL_CreateTexture() failed: %s\n", SDL_GetError());
+    }
 
 #endif
 

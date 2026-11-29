@@ -7,6 +7,7 @@
 
 #include "CSDLVideo.h"
 #include "CVideoEngine.h"
+#include <cstdio>
 #include <base/GsLogging.h>
 #include <base/GsApp.h>
 #if defined(__APPLE__)
@@ -72,12 +73,13 @@ bool CSDLVideo::init()
 					gApp.getName().c_str());					
 	
 #if __EMSCRIPTEN__
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
     window = SDL_CreateWindow(gApp.getName().c_str(),
                               SDL_WINDOWPOS_UNDEFINED, 
                               SDL_WINDOWPOS_UNDEFINED,
                               m_VidConfig.mDisplayRect.dim.x, 
                               m_VidConfig.mDisplayRect.dim.y,
-                              SDL_WINDOW_SHOWN | SDL_WINDOW_OPENGL);
+                              SDL_WINDOW_SHOWN);
 #else
     window = SDL_CreateWindow(gApp.getName().c_str(),
                               SDL_WINDOWPOS_CENTERED,
@@ -89,7 +91,8 @@ bool CSDLVideo::init()
 
 	if(!window)
 	{
-		gLogging.textOut(FONTCOLORS::RED,"SDL_CreateWindow(): %s<br>", SDL_GetError());		
+		gLogging.textOut(FONTCOLORS::RED,"SDL_CreateWindow(): %s<br>", SDL_GetError());
+		std::fprintf(stderr, "SDL_CreateWindow() failed: %s\n", SDL_GetError());
 		return false;
 	}	
 
@@ -100,6 +103,13 @@ bool CSDLVideo::init()
         SDL_DestroyRenderer(renderer);
     }
 
+#if __EMSCRIPTEN__
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+    if (!renderer)
+    {
+        renderer = SDL_CreateRenderer(window, -1, 0);
+    }
+#else
     Uint32 rendererFlags = 0;
 
     if(m_VidConfig.mVSync)
@@ -110,12 +120,24 @@ bool CSDLVideo::init()
     rendererFlags |= SDL_RENDERER_ACCELERATED;
 
     renderer = SDL_CreateRenderer(window, -1, rendererFlags);
+#endif
 		
 	if(!renderer)
 	{
 		gLogging.textOut(FONTCOLORS::RED,"SDL_CreateRenderer(): %s<br>", SDL_GetError());
+		std::fprintf(stderr, "SDL_CreateRenderer() failed: %s\n", SDL_GetError());
 		return false;
 	}
+
+#if __EMSCRIPTEN__
+    {
+        SDL_RendererInfo rinfo;
+        if (SDL_GetRendererInfo(renderer, &rinfo) == 0)
+        {
+            std::printf("SDL renderer: %s (flags=0x%x)\n", rinfo.name ? rinfo.name : "unknown", rinfo.flags);
+        }
+    }
+#endif
 	
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);

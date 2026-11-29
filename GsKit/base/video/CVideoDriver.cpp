@@ -161,10 +161,15 @@ bool CVideoDriver::initResolutionList()
     resolution.y = 720;
 #endif
 
+#if defined(__EMSCRIPTEN__)
+    resolution.x = 640;
+    resolution.y = 480;
+#else
     SDL_DisplayMode dm;
     SDL_GetCurrentDisplayMode(0, &dm);
     resolution.x = dm.w;
     resolution.y = dm.h;
+#endif
 
     GsVec2D<Uint16> curDispRes(resolution);
 
@@ -174,7 +179,7 @@ bool CVideoDriver::initResolutionList()
         mResolutionSet.clear();
     }
 
-#if SDL_VERSION_ATLEAST(2, 0, 0)
+#if SDL_VERSION_ATLEAST(2, 0, 0) && !defined(__EMSCRIPTEN__)
 
 
     // For now we consider primary display
@@ -206,7 +211,7 @@ bool CVideoDriver::initResolutionList()
     }
 
 
-#else
+#elif !SDL_VERSION_ATLEAST(2, 0, 0)
 
 // TODO: Not sure if those defines are really needed anymore.
 #if defined(ANDROID)
