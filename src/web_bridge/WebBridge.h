@@ -110,6 +110,7 @@ CG_WEB_EXPORT void reset_race_to_lobby();
 CG_WEB_EXPORT void launch_vorticon_episode(int episode);
 CG_WEB_EXPORT void set_game_difficulty(int difficulty);
 CG_WEB_EXPORT void set_competitive_race_lock(int locked);
+CG_WEB_EXPORT void set_audio_muted(int muted);
 
 // OS-Aware Control Presets & Keybinding Sync (JS <-> C++)
 CG_WEB_EXPORT void    set_control_preset(int preset, int apply_now);

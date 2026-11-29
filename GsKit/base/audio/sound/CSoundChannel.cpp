@@ -82,7 +82,7 @@ void CSoundChannel::setupSound( CSoundSlot &SndSlottoPlay,
 
     auto waveChunk = mpCurrentSndSlot->WaveChunk();
 
-    const auto sndVol = gAudio.getSoundVolume();
+    const auto sndVol = gAudio.isMuted() ? Uint8(0) : gAudio.getSoundVolume();
 
     Mix_VolumeChunk(waveChunk, sndVol);
 

@@ -114,6 +114,8 @@ public:
 
 	Uint8 getSoundVolume() { return m_SoundVolume; }
 	Uint8 getMusicVolume() { return m_MusicVolume; }
+    void setMuted(const bool muted);
+    bool isMuted() const { return m_Muted; }
 
 
 	const SDL_AudioSpec	&getAudioSpec() const  { return const_cast<const SDL_AudioSpec&>(mAudioSpec); }
@@ -174,6 +176,7 @@ private:
 
     Uint8 m_MusicVolume = SDL_MIX_MAXVOLUME;
     Uint8 m_SoundVolume = SDL_MIX_MAXVOLUME;
+    bool m_Muted = false;
 
     // Boolean that holds if the Soundblaster is to be used. If set false it will use the PC Speaker emulation
     bool mUseSoundBlaster = false;

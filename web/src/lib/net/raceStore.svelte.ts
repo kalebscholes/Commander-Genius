@@ -1185,6 +1185,9 @@ export class RaceStore {
 	toggleSfx() {
 		this.sfxEnabled = !this.sfxEnabled;
 		raceSfx.enabled = this.sfxEnabled;
+		if (this.wasmReady) {
+			this.bridge.setAudioMuted(!this.sfxEnabled);
+		}
 		if (typeof window !== 'undefined') {
 			try {
 				window.localStorage.setItem(SFX_STORAGE_KEY, this.sfxEnabled ? '1' : '0');
@@ -1226,6 +1229,7 @@ export class RaceStore {
 
 			this.wasmReady = true;
 			this.bridge.setGameDifficulty(this.difficulty);
+			this.bridge.setAudioMuted(!this.sfxEnabled);
 			this.syncCompetitiveMenuLock();
 			const presetToStage: ControlPresetId =
 				this.controlMode === 'custom'

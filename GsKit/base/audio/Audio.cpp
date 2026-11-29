@@ -157,8 +157,8 @@ bool Audio::init()
 
     mSndChnlVec.assign(channels, CSoundChannel(mAudioSpec));
 
-    Mix_VolumeMusic(m_MusicVolume);
-    Mix_Volume(-1, m_SoundVolume);
+    Mix_VolumeMusic(m_Muted ? 0 : m_MusicVolume);
+    Mix_Volume(-1, m_Muted ? 0 : m_SoundVolume);
 
     gLogging << "Sound System: SDL sound system initialized." << CLogFile::endl;
 
@@ -341,7 +341,7 @@ void Audio::setSoundVolume(const Uint8 volume,
 
     if(updateMixer)
     {
-        Mix_Volume(-1, volume);
+        Mix_Volume(-1, m_Muted ? 0 : volume);
     }
 
 }
@@ -352,7 +352,17 @@ void Audio::setMusicVolume(const Uint8 volume,
 
     if(updateMixer)
     {
-        Mix_VolumeMusic(volume);
+        Mix_VolumeMusic(m_Muted ? 0 : volume);
+    }
+}
+
+void Audio::setMuted(const bool muted)
+{
+    m_Muted = muted;
+    if (SDL_WasInit(SDL_INIT_AUDIO))
+    {
+        Mix_Volume(-1, m_Muted ? 0 : m_SoundVolume);
+        Mix_VolumeMusic(m_Muted ? 0 : m_MusicVolume);
     }
 }
 

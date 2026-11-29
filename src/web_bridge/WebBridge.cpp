@@ -9,6 +9,7 @@
 #include "graphics/GsGraphics.h"
 #include "graphics/GsSprite.h"
 #include <base/CInput.h>
+#include <base/audio/Audio.h>
 #include <base/interface/FindFile.h>
 #include <base/video/CVideoDriver.h>
 
@@ -417,6 +418,11 @@ CG_WEB_EXPORT void set_game_difficulty(int difficulty)
 CG_WEB_EXPORT void set_competitive_race_lock(int locked)
 {
     g_competitive_race_lock = (locked != 0);
+}
+
+CG_WEB_EXPORT void set_audio_muted(int muted)
+{
+    gAudio.setMuted(muted != 0);
 }
 
 CG_WEB_EXPORT int32_t save_game_slot(int slot, const char* name)
