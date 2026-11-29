@@ -3,6 +3,7 @@ import type {
 	ClientMessage,
 	DnfReason,
 	GameDifficulty,
+	GraceReason,
 	PlayerSnapshot,
 	RGBColor,
 	RaceMode,
@@ -116,6 +117,8 @@ export class RaceStore {
 	difficulty = $state<GameDifficulty>(2);
 	raceMode = $state<RaceMode>('full_episode');
 	startLevel = $state(0);
+	graceMinutes = $state(5);
+	paceGapStages = $state(2);
 	status = $state<RaceStatus>('lobby');
 	rngSeed = $state<number | null>(null);
 	raceStartAt = $state<number | null>(null);
@@ -152,6 +155,16 @@ export class RaceStore {
 	readonly selfDnfReason = $derived<DnfReason | null>(
 		this.selfPlayer?.dnfReason ?? (this.selfDroppedOut ? 'forfeit' : null)
 	);
+	readonly selfGraceReason = $derived<GraceReason | null>(this.selfPlayer?.graceReason ?? null);
+	readonly selfGraceRemainingMs = $derived.by(() => {
+		if (!this.selfPlayer || this.selfDroppedOut || this.selfPlayer.finishedMs !== null) {
+			return 0;
+		}
+		const deadline = this.selfPlayer.graceDeadlineAt ?? null;
+		if (deadline === null) return 0;
+		const serverNow = this.nowMs + this.serverClockOffsetMs;
+		return Math.max(0, deadline - serverNow);
+	});
 	readonly isRaceLockedOut = $derived(
 		!this.practiceMode && this.connected && this.status !== 'lobby' && this.selfDroppedOut
 	);
@@ -263,6 +276,14 @@ export class RaceStore {
 		return Math.max(splitCount, maskCount);
 	}
 
+	getGraceRemainingMs(player: PlayerSnapshot): number | null {
+		if (player.droppedOut || player.finishedMs !== null) return null;
+		const deadline = player.graceDeadlineAt ?? null;
+		if (deadline === null) return null;
+		const serverNow = this.nowMs + this.serverClockOffsetMs;
+		return Math.max(0, deadline - serverNow);
+	}
+
 	getAccumulatedTimeMs(player: PlayerSnapshot): number | null {
 		if (player.droppedOut) return null;
 		const playerRunStartAt = player.runStartAt ?? null;
@@ -275,7 +296,10 @@ export class RaceStore {
 		const getLiveElapsedMs = (): number => {
 			if (isSelf) return this.elapsedRaceMs;
 			if (playerRunStartAt !== null) {
-				return Math.max(0, serverNow - playerRunStartAt);
+				const pausedTotal = player.pausedTotalMs ?? 0;
+				const effectiveNow =
+					player.isPaused && player.pauseStartedAt != null ? player.pauseStartedAt : serverNow;
+				return Math.max(0, effectiveNow - playerRunStartAt - pausedTotal);
 			}
 			return this.elapsedRaceMs;
 		};
@@ -302,7 +326,7 @@ export class RaceStore {
 		if (isSelf) {
 			if (this.status === 'racing') return this.elapsedRaceMs;
 		} else if (this.status !== 'lobby' && playerRunStartAt !== null) {
-			return Math.max(0, serverNow - playerRunStartAt);
+			return getLiveElapsedMs();
 		}
 		const splits = Object.values(player.levelSplits);
 		if (splits.length > 0) {
@@ -1199,6 +1223,19 @@ export class RaceStore {
 		this.send({ type: 'set_start_level', startLevel: clamped });
 	}
 
+	setGraceConfig(graceMinutes: number, paceGapStages: number) {
+		if (!this.isHost || this.status !== 'lobby') return;
+		const clampedMinutes = Math.max(0, Math.min(30, Math.round(graceMinutes)));
+		const clampedStages = Math.max(1, Math.min(16, Math.round(paceGapStages)));
+		this.graceMinutes = clampedMinutes;
+		this.paceGapStages = clampedStages;
+		this.send({
+			type: 'set_grace_config',
+			graceMinutes: clampedMinutes,
+			paceGapStages: clampedStages
+		});
+	}
+
 	toggleReady() {
 		const next = !(this.selfPlayer?.ready ?? false);
 		this.send({ type: 'set_ready', ready: next });
@@ -1316,6 +1353,8 @@ export class RaceStore {
 				this.difficulty = msg.difficulty ?? 2;
 				this.raceMode = msg.raceMode;
 				this.startLevel = msg.startLevel;
+				this.graceMinutes = msg.graceMinutes ?? 5;
+				this.paceGapStages = msg.paceGapStages ?? 2;
 				this.status = msg.status;
 				this.rngSeed = msg.rngSeed;
 				this.players = msg.players;
@@ -1470,6 +1509,10 @@ export class RaceStore {
 						this.pushPeerNotification(
 							createPeerDropOutNotification(msg.player, 'gameover', isSelf)
 						);
+					} else if (reason === 'grace_timeout') {
+						this.pushPeerNotification(
+							createPeerDropOutNotification(msg.player, 'grace_timeout', isSelf)
+						);
 					} else if (!isSelf) {
 						this.pushPeerNotification(
 							createPeerDropOutNotification(msg.player, 'dropout', false)
@@ -1561,6 +1604,12 @@ export class RaceStore {
 
 			case 'start_level_changed': {
 				this.startLevel = msg.startLevel;
+				break;
+			}
+
+			case 'grace_config_changed': {
+				this.graceMinutes = msg.graceMinutes;
+				this.paceGapStages = msg.paceGapStages;
 				break;
 			}
 

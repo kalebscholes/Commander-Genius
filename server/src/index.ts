@@ -203,8 +203,17 @@ const heartbeatTimer = setInterval(() => {
   }
 }, HEARTBEAT_INTERVAL_MS);
 
+// Enforce competitive pace-gap & finisher grace timers every second
+const graceTimerInterval = setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    room.tickGraceTimers(now);
+  }
+}, 1000);
+
 function shutdown() {
   clearInterval(heartbeatTimer);
+  clearInterval(graceTimerInterval);
   for (const client of wss.clients) {
     client.close(1001, "Server shutting down");
   }

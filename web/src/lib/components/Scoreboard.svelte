@@ -131,6 +131,13 @@
 		return Math.max(0, Math.floor(score)).toLocaleString('en-US');
 	}
 
+	function formatGraceCountdown(ms: number): string {
+		const totalSec = Math.max(0, Math.ceil(ms / 1000));
+		const m = Math.floor(totalSec / 60);
+		const s = totalSec % 60;
+		return `${m}:${String(s).padStart(2, '0')}`;
+	}
+
 	function ep2CitiesSaved(mask: number): number {
 		let count = 0;
 		for (const lvl of EP2_CITY_LEVELS) {
@@ -191,6 +198,8 @@
 				<span>
 					{#if store.selfDnfReason === 'gameover'}
 						[ OUT OF LIVES (DNF) — RESTART DISABLED · SPECTATING LIVE RACE ]
+					{:else if store.selfDnfReason === 'grace_timeout'}
+						[ GRACE TIMER EXPIRED (DNF) — SPECTATING LIVE RACE ]
 					{:else}
 						[ YOU DROPPED OUT (DNF) — SPECTATING LIVE RACE ]
 					{/if}
@@ -230,9 +239,12 @@
 						{@const isSelf = p.playerId === store.selfId}
 						{@const isDnf = Boolean(p.droppedOut)}
 						{@const isGameOverDnf = isDnf && p.dnfReason === 'gameover'}
-						{@const isForfeitDnf = isDnf && !isGameOverDnf}
+						{@const isGraceTimeoutDnf = isDnf && p.dnfReason === 'grace_timeout'}
+						{@const isForfeitDnf = isDnf && !isGameOverDnf && !isGraceTimeoutDnf}
 						{@const isWaitingToJoin =
 							!isDnf && store.status !== 'lobby' && (p.runStartAt ?? null) === null}
+						{@const isPlayerPaused = !isDnf && Boolean(p.isPaused) && store.status !== 'lobby'}
+						{@const graceRemainingMs = store.getGraceRemainingMs(p)}
 						{@const isExpanded = Boolean(expandedIds[p.playerId])}
 						{@const celebration = celebrations[p.playerId]}
 						{@const accumMs = store.getAccumulatedTimeMs(p)}
@@ -281,6 +293,19 @@
 									<span class="dnf-badge">[DNF]</span>
 								{:else}
 									<span class="lives-tag">x{Math.max(0, p.lives)}</span>
+									{#if isPlayerPaused}
+										<span class="paused-tag">[PAUSED]</span>
+									{/if}
+									{#if graceRemainingMs !== null}
+										<span
+											class="warn-tag"
+											title={p.graceReason === 'finisher'
+												? 'Finisher grace timer active'
+												: `${store.paceGapStages}+ stages behind the pack`}
+										>
+											[WARN {formatGraceCountdown(graceRemainingMs)}]
+										</span>
+									{/if}
 								{/if}
 								{#if celebration && !isDnf}
 									{#key celebration.seq}
@@ -293,12 +318,20 @@
 							<td class="num">
 								{#if isGameOverDnf}
 									<span class="ega-text-red">OUT OF LIVES</span>
+								{:else if isGraceTimeoutDnf}
+									<span class="ega-text-red">TIMED OUT</span>
 								{:else if isForfeitDnf}
 									<span class="ega-text-red">DROPPED</span>
 								{:else if isWaitingToJoin}
 									<span class="ega-text-cyan">WAITING</span>
 								{:else if accumMs !== null}
-									<span class={p.finishedMs !== null ? 'ega-text-green' : 'ega-text-yellow'}>
+									<span
+										class={p.finishedMs !== null
+											? 'ega-text-green'
+											: isPlayerPaused
+												? 'ega-text-cyan'
+												: 'ega-text-yellow'}
+									>
 										{formatRaceClock(accumMs)}
 									</span>
 								{:else}
@@ -329,9 +362,11 @@
 											<span class={isDnf ? 'ega-text-red' : 'ega-text-cyan'}>
 												{isGameOverDnf
 													? 'STATUS: OUT OF LIVES (DNF)'
-													: isForfeitDnf
-														? 'STATUS: DROPPED OUT (DNF)'
-														: `NOW: ${formatLevelName(store.episode, p.levelId)}`}
+													: isGraceTimeoutDnf
+														? 'STATUS: TIMED OUT (DNF)'
+														: isForfeitDnf
+															? 'STATUS: DROPPED OUT (DNF)'
+															: `NOW: ${formatLevelName(store.episode, p.levelId)}`}
 											</span>
 										</div>
 
@@ -601,6 +636,23 @@
 		margin-left: 4px;
 		font-size: 10px;
 		color: var(--ega-lred);
+	}
+
+	.paused-tag {
+		margin-left: 4px;
+		font-size: 10px;
+		font-weight: 700;
+		color: var(--ega-lcyan);
+	}
+
+	.warn-tag {
+		margin-left: 4px;
+		padding: 0 3px;
+		font-size: 10px;
+		font-weight: 700;
+		color: var(--ega-black);
+		background-color: var(--ega-yellow);
+		border: 1px solid var(--ega-lred);
 	}
 
 	.sb-celebrating td {

@@ -89,6 +89,13 @@
 		return target.isContentEditable;
 	}
 
+	function formatGraceCountdown(ms: number): string {
+		const totalSec = Math.max(0, Math.ceil(ms / 1000));
+		const m = Math.floor(totalSec / 60);
+		const s = totalSec % 60;
+		return `${m}:${String(s).padStart(2, '0')}`;
+	}
+
 	function handleWindowKeydown(e: KeyboardEvent) {
 		if (e.ctrlKey || e.metaKey || e.altKey) return;
 		if (isEditableTarget(e.target)) return;
@@ -224,6 +231,22 @@
 			<div class="ega-text-red">&gt; WASM INIT ERROR: {initError}</div>
 		{/if}
 
+		{#if store.selfGraceRemainingMs > 0 && !store.isRaceLockedOut && !store.practiceMode}
+			<div
+				class="grace-banner"
+				class:grace-banner--urgent={store.selfGraceRemainingMs <= 60_000}
+				role="status"
+			>
+				{#if store.selfGraceReason === 'finisher'}
+					[!] RACER FINISHED — FINISH WITHIN {formatGraceCountdown(store.selfGraceRemainingMs)} OR
+					AUTO-DNF
+				{:else}
+					[!] PACK IS {store.paceGapStages}+ {store.paceGapStages === 1 ? 'STAGE' : 'STAGES'} AHEAD —
+					CATCH UP WITHIN {formatGraceCountdown(store.selfGraceRemainingMs)} OR AUTO-DNF
+				{/if}
+			</div>
+		{/if}
+
 		<div class="dos-crt-frame" onclick={focusCanvas} role="presentation">
 			<canvas
 				bind:this={canvasEl}
@@ -250,12 +273,23 @@
 				<div class="canvas-overlay canvas-overlay--locked">
 					<div class="dos-window dos-window--dark overlay-card overlay-card--dnf">
 						<div class="dos-titlebar dos-titlebar--dnf">
-							{store.selfDnfReason === 'gameover' ? 'GAME OVER — DNF' : 'FORFEITED — DNF'}
+							{store.selfDnfReason === 'gameover'
+								? 'GAME OVER — DNF'
+								: store.selfDnfReason === 'grace_timeout'
+									? 'TIMED OUT — DNF'
+									: 'FORFEITED — DNF'}
 						</div>
 						<div class="dos-body overlay-body">
 							{#if store.selfDnfReason === 'gameover'}
 								<p class="ega-text-red">
 									YOU LOST ALL OF YOUR LIVES (DNF). RESTARTING IS DISABLED FOR THIS RACE.
+								</p>
+								<p class="ega-text-yellow">
+									SPECTATE THE LIVE SCOREBOARD &amp; MAP OR WAIT FOR THE HOST TO RESET THE ROOM.
+								</p>
+							{:else if store.selfDnfReason === 'grace_timeout'}
+								<p class="ega-text-red">
+									YOUR {store.graceMinutes}-MINUTE GRACE TIMER EXPIRED (DNF).
 								</p>
 								<p class="ega-text-yellow">
 									SPECTATE THE LIVE SCOREBOARD &amp; MAP OR WAIT FOR THE HOST TO RESET THE ROOM.
@@ -639,5 +673,23 @@
 		background-color: var(--ega-brown);
 		border: 2px solid var(--ega-yellow);
 		text-align: center;
+	}
+
+	.grace-banner {
+		margin-bottom: 6px;
+		padding: 5px 10px;
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--ega-black);
+		background-color: var(--ega-yellow);
+		border: 2px solid var(--ega-lred);
+		text-align: center;
+		width: 100%;
+	}
+
+	.grace-banner--urgent {
+		color: var(--ega-white);
+		background-color: var(--ega-red);
+		border-color: var(--ega-yellow);
 	}
 </style>

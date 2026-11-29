@@ -6,7 +6,9 @@ export type RaceMode = 'full_episode' | 'level_by_level';
 
 export type RaceStatus = 'lobby' | 'countdown' | 'racing' | 'finished';
 
-export type DnfReason = 'forfeit' | 'gameover';
+export type DnfReason = 'forfeit' | 'gameover' | 'grace_timeout';
+
+export type GraceReason = 'pace_gap' | 'finisher';
 
 export type RGBColor = [number, number, number];
 
@@ -49,6 +51,11 @@ export interface PlayerSnapshot {
 	levelSplits: Record<number, LevelSplit>;
 	finishedMs: number | null;
 	runStartAt?: number | null;
+	isPaused?: boolean;
+	pausedTotalMs?: number;
+	pauseStartedAt?: number | null;
+	graceDeadlineAt?: number | null;
+	graceReason?: GraceReason | null;
 	droppedOut?: boolean;
 	dnfReason?: DnfReason | null;
 }
@@ -81,6 +88,11 @@ export type ClientMessage =
 	| {
 			type: 'set_start_level';
 			startLevel: number;
+	  }
+	| {
+			type: 'set_grace_config';
+			graceMinutes: number;
+			paceGapStages: number;
 	  }
 	| {
 			type: 'set_ready';
@@ -124,6 +136,8 @@ export type ServerMessage =
 			difficulty: GameDifficulty;
 			raceMode: RaceMode;
 			startLevel: number;
+			graceMinutes?: number;
+			paceGapStages?: number;
 			status: RaceStatus;
 			serverNow?: number;
 			raceStartAt: number | null;
@@ -166,6 +180,11 @@ export type ServerMessage =
 	| {
 			type: 'start_level_changed';
 			startLevel: number;
+	  }
+	| {
+			type: 'grace_config_changed';
+			graceMinutes: number;
+			paceGapStages: number;
 	  }
 	| {
 			type: 'race_start';

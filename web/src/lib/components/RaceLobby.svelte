@@ -304,6 +304,48 @@
 					{/each}
 				</select>
 			</label>
+
+			<div class="grace-grid">
+				<label class="field">
+					<span class="field-label">GRACE TIMER:</span>
+					<select
+						class="dos-select"
+						disabled={!store.isHost || isRaceInProgress}
+						value={store.graceMinutes}
+						onchange={(e) =>
+							store.setGraceConfig(
+								Number((e.currentTarget as HTMLSelectElement).value),
+								store.paceGapStages
+							)}
+					>
+						<option value={0}>OFF (NO AUTO-DNF)</option>
+						<option value={1}>1 MINUTE</option>
+						<option value={2}>2 MINUTES</option>
+						<option value={3}>3 MINUTES</option>
+						<option value={5}>5 MINUTES</option>
+						<option value={10}>10 MINUTES</option>
+						<option value={15}>15 MINUTES</option>
+					</select>
+				</label>
+
+				<label class="field">
+					<span class="field-label">PACE-GAP LEAD:</span>
+					<select
+						class="dos-select"
+						disabled={!store.isHost || isRaceInProgress || store.graceMinutes === 0}
+						value={store.paceGapStages}
+						onchange={(e) =>
+							store.setGraceConfig(
+								store.graceMinutes,
+								Number((e.currentTarget as HTMLSelectElement).value)
+							)}
+					>
+						{#each [1, 2, 3, 4, 5, 6, 8] as stages (stages)}
+							<option value={stages}>{stages} {stages === 1 ? 'STAGE' : 'STAGES'} AHEAD</option>
+						{/each}
+					</select>
+				</label>
+			</div>
 		</div>
 
 		<!-- Racer Roster -->
@@ -532,6 +574,12 @@
 		padding: 8px;
 		background-color: var(--ega-black);
 		border: 2px solid var(--ega-dgrey);
+	}
+
+	.grace-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+		gap: 8px;
 	}
 
 	.roster-box {

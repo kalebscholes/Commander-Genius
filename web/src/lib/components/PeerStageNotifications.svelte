@@ -20,7 +20,7 @@
 			<div
 				class="notif-card"
 				class:notif-card--episode={item.kind === 'episode'}
-				class:notif-card--dropout={item.kind === 'dropout' || item.kind === 'gameover' || item.kind === 'left'}
+				class:notif-card--dropout={item.kind === 'dropout' || item.kind === 'gameover' || item.kind === 'grace_timeout' || item.kind === 'left'}
 				class:notif-card--joined={item.kind === 'joined'}
 				class:notif-card--exiting={item.exiting}
 				style="--peer-color: {item.colorHex};"
@@ -50,6 +50,8 @@
 							</span>
 						{:else if item.kind === 'gameover'}
 							<span class="action-tag action-tag--drop">LOST ALL LIVES (DNF)</span>
+						{:else if item.kind === 'grace_timeout'}
+							<span class="action-tag action-tag--drop">TIMED OUT (DNF)</span>
 						{:else if item.kind === 'dropout'}
 							<span class="action-tag action-tag--drop">DROPPED OUT (DNF)</span>
 						{:else if item.kind === 'left'}

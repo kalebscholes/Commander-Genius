@@ -6,8 +6,8 @@ export interface PeerStageNotification {
 	playerId: number;
 	playerName: string;
 	colorHex: string;
-	kind: 'stage' | 'episode' | 'dropout' | 'gameover' | 'left' | 'joined';
-	levelId: number; // 1..16 for stage clears, 0 for episode finish or drop-out/gameover/leave/joined
+	kind: 'stage' | 'episode' | 'dropout' | 'gameover' | 'grace_timeout' | 'left' | 'joined';
+	levelId: number; // 1..16 for stage clears, 0 for episode finish or drop-out/gameover/timeout/leave/joined
 	splitTimeMs: number | null;
 	scoreDelta: number | null;
 	createdAt: number;
@@ -21,7 +21,7 @@ export type NewPeerStageNotification = Omit<
 
 export function createPeerDropOutNotification(
 	player: PlayerSnapshot,
-	reason: 'dropout' | 'gameover' | 'left',
+	reason: 'dropout' | 'gameover' | 'grace_timeout' | 'left',
 	isSelf = false
 ): NewPeerStageNotification {
 	return {
