@@ -1,8 +1,27 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
+function computeWasmBuildHash(): string {
+	const hash = createHash('sha256');
+	let hashedAny = false;
+	for (const file of ['static/wasm/cgenius.js', 'static/wasm/cgenius.wasm']) {
+		const fullPath = resolve(process.cwd(), file);
+		if (existsSync(fullPath)) {
+			hash.update(readFileSync(fullPath));
+			hashedAny = true;
+		}
+	}
+	return hashedAny ? hash.digest('hex').slice(0, 12) : Date.now().toString(36);
+}
+
 export default defineConfig({
+	define: {
+		__WASM_BUILD_HASH__: JSON.stringify(computeWasmBuildHash())
+	},
 	plugins: [
 		sveltekit({
 			compilerOptions: {

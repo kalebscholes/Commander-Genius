@@ -196,7 +196,9 @@ export class KeenWasmBridge {
 			return this.scanCachedEpisodes();
 		}
 
-		const wasmUrl = '/wasm/cgenius.js';
+		const wasmHash = typeof __WASM_BUILD_HASH__ === 'string' ? __WASM_BUILD_HASH__ : '';
+		const qs = wasmHash ? `?v=${encodeURIComponent(wasmHash)}` : '';
+		const wasmUrl = `/wasm/cgenius.js${qs}`;
 		const factoryMod = (await import(/* @vite-ignore */ wasmUrl)) as {
 			default: (opts: Record<string, unknown>) => Promise<CGeniusModule>;
 		};
@@ -204,7 +206,7 @@ export class KeenWasmBridge {
 		const mod = await factoryMod.default({
 			canvas,
 			noInitialRun: true,
-			locateFile: (path: string) => (path.endsWith('.wasm') ? `/wasm/${path}` : path),
+			locateFile: (path: string) => (path.endsWith('.wasm') ? `/wasm/${path}${qs}` : path),
 			print: (text: string) => console.debug('[CG-WASM]', text),
 			printErr: (text: string) => {
 				console.warn('[CG-WASM]', text);
