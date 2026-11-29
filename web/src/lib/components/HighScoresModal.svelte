@@ -94,9 +94,9 @@
 	>
 		<div class="dos-window hs-modal">
 			<div class="dos-titlebar">
-				<span>C:\KEEN\HISCORES.DAT — HALL OF FAME</span>
-				<button type="button" class="dos-btn close-btn" onclick={onClose}>
-					[ ESC / CLOSE ]
+				<span>HALL OF FAME — LEADERBOARD</span>
+				<button type="button" class="dos-btn dos-btn--sm" onclick={onClose}>
+					[ CLOSE ]
 				</button>
 			</div>
 
@@ -113,7 +113,7 @@
 								confirmClear = false;
 							}}
 						>
-							[ SERVER LEADERBOARD ]
+							[ GLOBAL ]
 						</button>
 						<button
 							type="button"
@@ -124,7 +124,7 @@
 								confirmClear = false;
 							}}
 						>
-							[ LOCAL PERSONAL BESTS ]
+							[ MY BESTS ]
 						</button>
 					</div>
 
@@ -132,7 +132,7 @@
 						{#if sourceTab === 'server'}
 							<button
 								type="button"
-								class="dos-btn action-btn"
+								class="dos-btn dos-btn--sm"
 								disabled={highScoresStore.loadingServer}
 								onclick={() => void highScoresStore.refreshServerScores()}
 							>
@@ -141,7 +141,7 @@
 						{:else}
 							<button
 								type="button"
-								class="dos-btn action-btn"
+								class="dos-btn dos-btn--sm"
 								class:dos-btn--danger={confirmClear}
 								disabled={activeEntries.length === 0}
 								onclick={handleClearLocal}
@@ -239,8 +239,8 @@
 
 				{#if sourceTab === 'server' && highScoresStore.serverError}
 					<div class="hs-error">
-						&gt; SERVER LEADERBOARD OFFLINE ({highScoresStore.serverError}) — SWITCH TO LOCAL
-						PERSONAL BESTS OR RETRY
+						&gt; GLOBAL LEADERBOARD OFFLINE ({highScoresStore.serverError}) — SWITCH TO MY BESTS OR
+						RETRY
 					</div>
 				{/if}
 
@@ -249,13 +249,13 @@
 					{#if displayedEntries.length === 0}
 						<div class="hs-empty">
 							{#if sourceTab === 'server' && highScoresStore.loadingServer}
-								LOADING SERVER HALL OF FAME...
+								LOADING GLOBAL LEADERBOARD...
 							{:else if activeEntries.length > 0 && modeFilter !== 'all'}
 								NO {modeFilter === 'full_episode' ? 'FULL EPISODE' : 'LEVEL-BY-LEVEL'} RUNS
 								RECORDED FOR {EPISODE_META[activeEpisode].code} YET.
 							{:else}
-								NO HIGH SCORES RECORDED FOR {EPISODE_META[activeEpisode].code} YET. COMPLETE A RUN
-								OR REACH GAME OVER TO CLAIM #1!
+								NO SCORES RECORDED FOR {EPISODE_META[activeEpisode].code} YET. COMPLETE A RUN TO
+								CLAIM #1!
 							{/if}
 						</div>
 					{:else}
@@ -263,15 +263,15 @@
 							<thead>
 								<tr>
 									<th>#</th>
-									<th>COMMANDER</th>
+									<th>PLAYER</th>
 									<th class="num" class:sort-active={sortBy === 'overall'}>RATING</th>
 									<th class="num" class:sort-active={sortBy === 'score'}>SCORE</th>
 									<th class="num" class:sort-active={sortBy === 'time'}>TIME</th>
 									<th>DIFF</th>
 									<th class="num" class:sort-active={sortBy === 'stages'}>STG</th>
-									<th>MODE</th>
+									<th class="mobile-hide">MODE</th>
 									<th>STATUS</th>
-									<th class="num">DATE</th>
+									<th class="num mobile-hide">DATE</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -307,7 +307,7 @@
 											{diffMeta.short}
 										</td>
 										<td class="num">{entry.stagesCleared}/16</td>
-										<td class="muted-col">
+										<td class="muted-col mobile-hide">
 											{entry.raceMode === 'level_by_level' ? 'LVL' : 'FULL'}
 										</td>
 										<td>
@@ -315,7 +315,7 @@
 												{entry.status === 'finished' ? 'CLEAR' : 'G.OVER'}
 											</span>
 										</td>
-										<td class="num muted-col">{formatDate(entry.achievedAt)}</td>
+										<td class="num muted-col mobile-hide">{formatDate(entry.achievedAt)}</td>
 									</tr>
 								{/each}
 							</tbody>
@@ -326,10 +326,10 @@
 				<div class="hs-footer">
 					<span>
 						{sourceTab === 'server'
-							? 'SHARED SERVER HALL OF FAME (TOP 25 / EPISODE)'
-							: 'SAVED LOCALLY IN THIS BROWSER (TOP 25 / EPISODE)'}
+							? 'SHARED GLOBAL LEADERBOARD (TOP 25 / EPISODE)'
+							: 'SAVED ON THIS DEVICE (TOP 25 / EPISODE)'}
 					</span>
-					<span>RATING = (STAGES + PTS + SPEED + CLEAR) × DIFF · HOVER RATING FOR BREAKDOWN</span>
+					<span>RATING COMBINES STAGES, POINTS, SPEED &amp; DIFFICULTY · HOVER FOR DETAILS</span>
 				</div>
 			</div>
 		</div>
@@ -345,20 +345,15 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		padding: 16px;
+		padding: 10px;
 	}
 
 	.hs-modal {
 		width: 100%;
 		max-width: 860px;
-		max-height: 90vh;
+		max-height: 92vh;
 		display: flex;
 		flex-direction: column;
-	}
-
-	.close-btn {
-		padding: 1px 8px;
-		font-size: 11px;
 	}
 
 	.hs-body {
@@ -381,11 +376,6 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
-	}
-
-	.action-btn {
-		font-size: 11px;
-		padding: 3px 8px;
 	}
 
 	.ep-tabs {
@@ -517,5 +507,11 @@
 		gap: 8px;
 		font-size: 10px;
 		color: var(--ega-lgrey);
+	}
+
+	@media (max-width: 640px) {
+		.mobile-hide {
+			display: none;
+		}
 	}
 </style>

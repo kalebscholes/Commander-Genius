@@ -104,7 +104,7 @@
 
 <section class="dos-window saves-panel">
 	<div class="dos-titlebar">
-		<span>LOCAL SAVE STATES (INDEXEDDB)</span>
+		<span>SAVED CHECKPOINTS</span>
 		<span>{saveStateVault.totalCount} SAVED</span>
 	</div>
 

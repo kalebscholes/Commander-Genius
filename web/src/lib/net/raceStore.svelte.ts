@@ -624,12 +624,12 @@ export class RaceStore {
 					this.pushError(
 						'NET',
 						`ERR_WS_${ev.code || 'DROP'}`,
-						`LINK LOST TO GHOST RACE WS SERVER — RECONNECTING...`
+						`CONNECTION LOST — RECONNECTING...`
 					);
 				}
 			},
 			onError: (url) => {
-				const msg = `UNABLE TO REACH GHOST RACE WS SERVER (${url})`;
+				const msg = `UNABLE TO CONNECT TO RACE SERVER (${url})`;
 				this.connectionError = msg;
 				this.pushError('NET', 'ERR_NET_UNREACH', msg, {
 					retry: () => this.connect(this.roomId, this.episode)
@@ -966,7 +966,7 @@ export class RaceStore {
 	async loadPracticeState(id: string): Promise<boolean> {
 		if (!this.practiceMode) return false;
 		if (!this.wasmReady) {
-			this.setSaveStatus('err', 'WASM RUNTIME STILL LOADING');
+			this.setSaveStatus('err', 'GAME ENGINE IS STILL STARTING...');
 			return false;
 		}
 		if (this.saveBusy) return false;

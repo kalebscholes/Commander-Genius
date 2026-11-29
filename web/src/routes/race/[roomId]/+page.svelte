@@ -167,15 +167,15 @@
 <div class="race-shell">
 	<header class="dos-window topbar">
 		<div class="dos-titlebar">
-			<span>C:\KEEN\RACE&gt; ROOM: {roomId} <span class="dos-cursor"></span></span>
+			<span>RACE ROOM: {roomId} <span class="dos-cursor"></span></span>
 			<div class="topbar-actions">
-				<button type="button" class="dos-btn config-btn" onclick={() => (highScoresOpen = true)}>
-					[ HIGH SCORES ]
+				<button type="button" class="dos-btn dos-btn--sm" onclick={() => (highScoresOpen = true)}>
+					[ LEADERBOARD ]
 				</button>
-				<button type="button" class="dos-btn config-btn" onclick={() => (configOpen = true)}>
-					[ CONFIG / ASSETS ]
+				<button type="button" class="dos-btn dos-btn--sm" onclick={() => (configOpen = true)}>
+					[ SETTINGS ]
 				</button>
-				<a href="/" class="exit-link" onclick={handleExitClick}>[ ESC: EXIT TO DOS ]</a>
+				<a href="/" class="exit-link" onclick={handleExitClick}>[ HOME ]</a>
 			</div>
 		</div>
 	</header>
@@ -229,11 +229,6 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-	}
-
-	.config-btn {
-		padding: 1px 8px;
-		font-size: 11px;
 	}
 
 	.exit-link {

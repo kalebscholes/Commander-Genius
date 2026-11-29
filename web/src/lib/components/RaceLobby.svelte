@@ -97,20 +97,20 @@
 
 <section class="dos-window">
 	<div class="dos-titlebar">
-		<span>C:\KEEN\LOBBY.EXE — ROOM [{store.roomId}]</span>
+		<span>RACE LOBBY — ROOM {store.roomId}</span>
 		<span class={store.connected ? 'ega-text-yellow' : 'ega-text-red'}>
-			{store.connected ? 'ONLINE' : 'OFFLINE'}
+			{store.connected ? 'ONLINE' : 'CONNECTING...'}
 		</span>
 	</div>
 
 	<div class="dos-body lobby-stack">
 		{#if store.isLateArrivalPending}
 			<div class="late-join-banner">
-				[ RACE IN PROGRESS — SET YOUR CALLSIGN &amp; COLOR, THEN CLICK JOIN TO ENTER AT 00:00.00 ]
+				[ RACE IN PROGRESS — SET YOUR NAME &amp; COLOR, THEN CLICK JOIN TO START AT 00:00.00 ]
 			</div>
 		{:else if store.isPaused}
 			<div class="paused-banner">
-				[ GAME PAUSED — CLOSE IN-GAME MENU / RESUME TO RETURN TO LIVE SCOREBOARD ]
+				[ GAME PAUSED — RESUME IN-GAME TO RETURN TO THE LIVE SCOREBOARD ]
 			</div>
 		{/if}
 
@@ -121,12 +121,12 @@
 		<!-- Callsign + Invite -->
 		<div class="row-split">
 			<label class="field">
-				<span class="field-label">CALLSIGN:</span>
+				<span class="field-label">PLAYER NAME:</span>
 				<input
 					class="dos-input"
 					type="text"
 					maxlength={14}
-					placeholder="ENTER CALLSIGN"
+					placeholder="ENTER YOUR NAME"
 					bind:value={nameInput}
 					onfocus={() => (isEditingName = true)}
 					onblur={() => {
@@ -146,34 +146,34 @@
 				<button
 					type="button"
 					class="dos-btn"
-					title="Apply custom callsign"
+					title="Save player name"
 					onclick={() => {
 						isEditingName = false;
 						applyProfile();
 					}}
 				>
-					[ SET ]
+					[ SAVE ]
 				</button>
 				<button
 					type="button"
 					class="dos-btn"
-					title="Randomize callsign and ghost color"
+					title="Randomize player name and ghost color"
 					onclick={() => {
 						isEditingName = false;
 						store.randomizeProfile();
 					}}
 				>
-					[ RND ]
+					[ RANDOM ]
 				</button>
 				<button type="button" class="dos-btn" onclick={copyInviteLink}>
-					{copied ? '[ COPIED URL! ]' : '[ COPY INVITE ]'}
+					{copied ? '[ COPIED! ]' : '[ COPY INVITE ]'}
 				</button>
 			</div>
 		</div>
 
 		<!-- Ghost Tint Picker -->
 		<div class="tint-box">
-			<div class="field-label">GHOST TINT COLOR (EGA SWATCHES + CUSTOM RGB):</div>
+			<div class="field-label">GHOST COLOR &amp; OPACITY:</div>
 			<div class="swatch-row">
 				{#each EGA_SWATCHES as sw (sw.hex)}
 					<button
@@ -181,13 +181,14 @@
 						class="swatch-btn"
 						class:swatch-btn--active={colorHex === sw.hex}
 						style="background-color: {sw.hex}"
+						aria-label={`Ghost color ${sw.name}`}
 						title={sw.name}
 						onclick={() => applyProfile(sw.rgb)}
 					></button>
 				{/each}
 
 				<label class="custom-picker">
-					<span>RGB:</span>
+					<span>CUSTOM:</span>
 					<input
 						type="color"
 						bind:value={colorHex}
@@ -196,7 +197,7 @@
 				</label>
 
 				<label class="alpha-slider">
-					<span>ALPHA:{alphaVal}</span>
+					<span>OPACITY: {Math.round((alphaVal / 255) * 100)}%</span>
 					<input
 						type="range"
 						min="64"
@@ -208,145 +209,185 @@
 			</div>
 		</div>
 
-		<!-- Episode Selector (loaded episodes only) -->
-		<div class="episode-row">
-			<span class="field-label">
-				EPISODE:
-				{#if isRaceInProgress}
-					<span class="ega-text-yellow">[READ-ONLY IN GAME]</span>
-				{/if}
-			</span>
-			<div class="ep-buttons">
-				{#each ([1, 2, 3] as VorticonEpisode[]).filter((ep) => store.assetsLoaded[ep]) as epNum (epNum)}
-					<button
-						type="button"
-						class="dos-btn"
-						class:dos-btn--active={store.episode === epNum}
-						disabled={!store.isHost || isRaceInProgress}
-						onclick={() => store.setEpisode(epNum)}
-					>
-						{EPISODE_META[epNum].code}: {EPISODE_META[epNum].title}
-					</button>
-				{:else}
-					<span class="ega-text-yellow ep-empty-note">
-						NO EPISODES LOADED — OPEN [ CONFIG / ASSETS ]
-					</span>
-				{/each}
+		{#if !store.hasEpisodeAssets}
+			<div class="ega-text-red ep-empty-note">
+				THIS ROOM IS PLAYING {EPISODE_META[store.episode].code}: {EPISODE_META[store.episode].title.toUpperCase()} —
+				ADD THOSE GAME FILES IN [ SETTINGS ] ABOVE TO PLAY.
 			</div>
-			{#if !store.hasEpisodeAssets}
-				<div class="ega-text-red ep-empty-note">
-					ROOM ACTIVE: {EPISODE_META[store.episode].code} (ASSETS NOT LOADED LOCALLY)
-				</div>
-			{/if}
-		</div>
+		{/if}
 
-		<!-- Race Mode, Difficulty & Starting Point Selector -->
-		<div class="mode-grid">
+		<!-- Match Rules: Full Controls for Host in Lobby, Compact Summary for Non-Hosts / In-Game -->
+		{#if store.isHost && !isRaceInProgress}
 			<div class="episode-row">
-				<span class="field-label">RACE MODE:</span>
+				<span class="field-label">EPISODE:</span>
 				<div class="ep-buttons">
-					<button
-						type="button"
-						class="dos-btn"
-						class:dos-btn--active={store.raceMode === 'full_episode'}
-						disabled={!store.isHost || isRaceInProgress}
-						onclick={() => store.setRaceMode('full_episode')}
-					>
-						FULL EPISODE RUN
-					</button>
-					<button
-						type="button"
-						class="dos-btn"
-						class:dos-btn--active={store.raceMode === 'level_by_level'}
-						disabled={!store.isHost || isRaceInProgress}
-						onclick={() => store.setRaceMode('level_by_level')}
-					>
-						LEVEL-BY-LEVEL RUN
-					</button>
-				</div>
-			</div>
-
-			<div class="episode-row">
-				<span class="field-label">
-					DIFFICULTY:
-					<span style="color: {DIFFICULTY_META[store.difficulty].color}">
-						{DIFFICULTY_META[store.difficulty].label}
-					</span>
-				</span>
-				<div class="ep-buttons">
-					{#each DIFFICULTY_LEVELS as diff (diff)}
+					{#each ([1, 2, 3] as VorticonEpisode[]).filter((ep) => store.assetsLoaded[ep]) as epNum (epNum)}
 						<button
 							type="button"
-							class="dos-btn diff-btn"
-							class:dos-btn--active={store.difficulty === diff}
-							disabled={!store.isHost || isRaceInProgress}
-							onclick={() => store.setDifficulty(diff)}
+							class="dos-btn"
+							class:dos-btn--active={store.episode === epNum}
+							onclick={() => store.setEpisode(epNum)}
 						>
-							{DIFFICULTY_META[diff].label}
+							{EPISODE_META[epNum].code}: {EPISODE_META[epNum].title}
 						</button>
+					{:else}
+						<span class="ega-text-yellow ep-empty-note">
+							NO EPISODES LOADED — OPEN [ SETTINGS ] ABOVE TO ADD GAME FILES
+						</span>
 					{/each}
 				</div>
 			</div>
 
-			<label class="field">
-				<span class="field-label">STARTING POINT:</span>
-				<select
-					class="dos-select"
-					disabled={!store.isHost || isRaceInProgress}
-					value={store.startLevel}
-					onchange={(e) => store.setStartLevel(Number((e.currentTarget as HTMLSelectElement).value))}
-				>
-					{#if store.raceMode === 'full_episode'}
-						<option value={0}>00 - OVERWORLD MAP (FULL RUN)</option>
-					{/if}
-					{#each Array.from({ length: 16 }, (_, i) => i + 1) as lvl (lvl)}
-						<option value={lvl}>STAGE {String(lvl).padStart(2, '0')}</option>
-					{/each}
-				</select>
-			</label>
+			<div class="mode-grid">
+				<div class="episode-row">
+					<span class="field-label">RACE MODE:</span>
+					<div class="ep-buttons">
+						<button
+							type="button"
+							class="dos-btn"
+							class:dos-btn--active={store.raceMode === 'full_episode'}
+							onclick={() => store.setRaceMode('full_episode')}
+						>
+							FULL EPISODE RUN
+						</button>
+						<button
+							type="button"
+							class="dos-btn"
+							class:dos-btn--active={store.raceMode === 'level_by_level'}
+							onclick={() => store.setRaceMode('level_by_level')}
+						>
+							LEVEL-BY-LEVEL RUN
+						</button>
+					</div>
+				</div>
 
-			<div class="grace-grid">
+				<div class="episode-row">
+					<span class="field-label">
+						DIFFICULTY:
+						<span style="color: {DIFFICULTY_META[store.difficulty].color}">
+							{DIFFICULTY_META[store.difficulty].label}
+						</span>
+					</span>
+					<div class="ep-buttons">
+						{#each DIFFICULTY_LEVELS as diff (diff)}
+							<button
+								type="button"
+								class="dos-btn diff-btn"
+								class:dos-btn--active={store.difficulty === diff}
+								onclick={() => store.setDifficulty(diff)}
+							>
+								{DIFFICULTY_META[diff].label}
+							</button>
+						{/each}
+					</div>
+				</div>
+
 				<label class="field">
-					<span class="field-label">GRACE TIMER:</span>
+					<span class="field-label">STARTING POINT:</span>
 					<select
 						class="dos-select"
-						disabled={!store.isHost || isRaceInProgress}
-						value={store.graceMinutes}
-						onchange={(e) =>
-							store.setGraceConfig(
-								Number((e.currentTarget as HTMLSelectElement).value),
-								store.paceGapStages
-							)}
+						value={store.startLevel}
+						onchange={(e) => store.setStartLevel(Number((e.currentTarget as HTMLSelectElement).value))}
 					>
-						<option value={0}>OFF (NO AUTO-DNF)</option>
-						<option value={1}>1 MINUTE</option>
-						<option value={2}>2 MINUTES</option>
-						<option value={3}>3 MINUTES</option>
-						<option value={5}>5 MINUTES</option>
-						<option value={10}>10 MINUTES</option>
-						<option value={15}>15 MINUTES</option>
-					</select>
-				</label>
-
-				<label class="field">
-					<span class="field-label">PACE-GAP LEAD:</span>
-					<select
-						class="dos-select"
-						disabled={!store.isHost || isRaceInProgress || store.graceMinutes === 0}
-						value={store.paceGapStages}
-						onchange={(e) =>
-							store.setGraceConfig(
-								store.graceMinutes,
-								Number((e.currentTarget as HTMLSelectElement).value)
-							)}
-					>
-						{#each [1, 2, 3, 4, 5, 6, 8] as stages (stages)}
-							<option value={stages}>{stages} {stages === 1 ? 'STAGE' : 'STAGES'} AHEAD</option>
+						{#if store.raceMode === 'full_episode'}
+							<option value={0}>00 - OVERWORLD MAP (FULL RUN)</option>
+						{/if}
+						{#each Array.from({ length: 16 }, (_, i) => i + 1) as lvl (lvl)}
+							<option value={lvl}>STAGE {String(lvl).padStart(2, '0')}</option>
 						{/each}
 					</select>
 				</label>
+
+				<div class="grace-grid">
+					<label class="field">
+						<span class="field-label">GRACE TIMER:</span>
+						<select
+							class="dos-select"
+							value={store.graceMinutes}
+							onchange={(e) =>
+								store.setGraceConfig(
+									Number((e.currentTarget as HTMLSelectElement).value),
+									store.paceGapStages
+								)}
+						>
+							<option value={0}>OFF (NO AUTO-DNF)</option>
+							<option value={1}>1 MINUTE</option>
+							<option value={2}>2 MINUTES</option>
+							<option value={3}>3 MINUTES</option>
+							<option value={5}>5 MINUTES</option>
+							<option value={10}>10 MINUTES</option>
+							<option value={15}>15 MINUTES</option>
+						</select>
+					</label>
+
+					<label class="field">
+						<span class="field-label">PACE-GAP LEAD:</span>
+						<select
+							class="dos-select"
+							disabled={store.graceMinutes === 0}
+							value={store.paceGapStages}
+							onchange={(e) =>
+								store.setGraceConfig(
+									store.graceMinutes,
+									Number((e.currentTarget as HTMLSelectElement).value)
+								)}
+						>
+							{#each [1, 2, 3, 4, 5, 6, 8] as stages (stages)}
+								<option value={stages}>{stages} {stages === 1 ? 'STAGE' : 'STAGES'} AHEAD</option>
+							{/each}
+						</select>
+					</label>
+				</div>
+				<div class="rules-hint">
+					Auto-finishes lagging or paused players after the grace timer so matches keep moving.
+				</div>
 			</div>
-		</div>
+		{:else}
+			<div class="rules-summary-card">
+				<div class="rules-summary-head">
+					<span>MATCH RULES</span>
+					<span class="ega-text-yellow">
+						{isRaceInProgress ? 'LOCKED IN PROGRESS' : 'SET BY HOST'}
+					</span>
+				</div>
+				<div class="rules-summary-grid">
+					<span>
+						EPISODE:
+						<strong class="ega-text-white">
+							{EPISODE_META[store.episode].code}: {EPISODE_META[store.episode].title}
+						</strong>
+					</span>
+					<span>
+						MODE:
+						<strong class="ega-text-cyan">
+							{store.raceMode === 'level_by_level' ? 'LEVEL-BY-LEVEL' : 'FULL EPISODE'}
+						</strong>
+					</span>
+					<span>
+						DIFFICULTY:
+						<strong style="color: {DIFFICULTY_META[store.difficulty].color}">
+							{DIFFICULTY_META[store.difficulty].label}
+						</strong>
+					</span>
+					<span>
+						START:
+						<strong class="ega-text-white">
+							{store.startLevel === 0
+								? 'OVERWORLD MAP'
+								: `STAGE ${String(store.startLevel).padStart(2, '0')}`}
+						</strong>
+					</span>
+					<span>
+						GRACE TIMER:
+						<strong class="ega-text-yellow">
+							{store.graceMinutes === 0
+								? 'OFF'
+								: `${store.graceMinutes}m (${store.paceGapStages}+ STG GAP)`}
+						</strong>
+					</span>
+				</div>
+			</div>
+		{/if}
 
 		<!-- Racer Roster -->
 		<div class="roster-box">
@@ -580,6 +621,47 @@
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
 		gap: 8px;
+	}
+
+	.rules-hint {
+		font-size: 11px;
+		color: var(--ega-lgrey);
+		line-height: 1.35;
+	}
+
+	.rules-summary-card {
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-dgrey);
+		padding: 8px 10px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.rules-summary-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--ega-lcyan);
+		border-bottom: 1px solid var(--ega-dgrey);
+		padding-bottom: 4px;
+	}
+
+	.rules-summary-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+		gap: 4px 12px;
+		font-size: 11px;
+		color: var(--ega-lgrey);
+	}
+
+	@media (max-width: 768px), (pointer: coarse) {
+		.swatch-btn {
+			width: 32px;
+			height: 32px;
+		}
 	}
 
 	.roster-box {

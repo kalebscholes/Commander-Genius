@@ -85,10 +85,10 @@
 </script>
 
 <svelte:head>
-	<title>KEEN\RACE.EXE — Commander Genius Vorticons Ghost Race</title>
+	<title>Commander Keen — Vorticons Ghost Race</title>
 	<meta property="og:type" content="website" />
-	<meta property="og:site_name" content="KEEN\RACE.EXE — Commander Genius" />
-	<meta property="og:title" content="Commander Genius — Vorticons Ghost Race" />
+	<meta property="og:site_name" content="Commander Keen — Ghost Race" />
+	<meta property="og:title" content="Commander Keen — Vorticons Ghost Race" />
 	<meta
 		property="og:description"
 		content="Real-time multiplayer Commander Keen Vorticons ghost racing & solo practice directly in your browser."
@@ -96,9 +96,9 @@
 	<meta property="og:image" content="/og-ep1.png" />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="630" />
-	<meta property="og:image:alt" content="Commander Genius Vorticons Ghost Race" />
+	<meta property="og:image:alt" content="Commander Keen Vorticons Ghost Race" />
 	<meta name="twitter:card" content="summary_large_image" />
-	<meta name="twitter:title" content="Commander Genius — Vorticons Ghost Race" />
+	<meta name="twitter:title" content="Commander Keen — Vorticons Ghost Race" />
 	<meta
 		name="twitter:description"
 		content="Real-time multiplayer Commander Keen Vorticons ghost racing & solo practice directly in your browser."
@@ -121,46 +121,78 @@
 <main class="boot-shell">
 	<div class="dos-window boot-card">
 		<div class="dos-titlebar">
-			<span>COMMANDER GENIUS // VORTICONS GHOST RACE</span>
+			<span>COMMANDER KEEN — GHOST RACE</span>
 			<div class="titlebar-right">
-				<button type="button" class="dos-btn config-btn" onclick={() => (highScoresOpen = true)}>
-					[ HIGH SCORES ]
+				<button
+					type="button"
+					class="dos-btn dos-btn--sm"
+					onclick={() => (highScoresOpen = true)}
+				>
+					[ LEADERBOARD ]
 				</button>
-				<button type="button" class="dos-btn config-btn" onclick={() => (configOpen = true)}>
-					[ CONFIG ({assetVault.loadedCount}/3 EP) ]
+				<button
+					type="button"
+					class="dos-btn dos-btn--sm"
+					onclick={() => (configOpen = true)}
+				>
+					[ SETTINGS ({assetVault.loadedCount}/3) ]
 				</button>
 			</div>
 		</div>
 
 		<div class="dos-body boot-body">
-			<pre class="ascii-banner">
+			<pre class="ascii-banner" aria-hidden="true">
  _  __ _____ _____ _   _   ____      _    ____ _____
 | |/ /| ____| ____| \ | | |  _ \    / \  / ___| ____|
 | ' / |  _| |  _| |  \| | | |_) |  / _ \| |   |  _|
 | . \ | |___| |___| |\  | |  _ &lt;  / ___ \ |___| |___
 |_|\_\|_____|_____|_| \_| |_| \_\/_/   \_\____|_____|
 			</pre>
+			<div class="mobile-hero" aria-hidden="true">KEEN RACE</div>
 
 			<p class="prompt-line">
-				C:\KEEN\RACE&gt;
+				&gt;
 				<span class="ega-text-white">
 					{#if !assetVault.initialized}
-						SCANNING LOCAL ASSET CACHE...
+						CHECKING YOUR SAVED GAME FILES...
 					{:else if !assetVault.anyLoaded}
-						LOAD EPISODE ASSETS BELOW TO CREATE A RACE ROOM OR PRACTICE
+						ADD YOUR KEEN 1–3 FILES BELOW TO START RACING OR PRACTICING
 					{:else}
-						SELECT MISSION, PRACTICE SOLO, OR ENTER ROOM CODE
+						PICK AN EPISODE TO RACE, PRACTICE SOLO, OR JOIN A FRIEND'S ROOM
 					{/if}
 				</span>
 				<span class="dos-cursor"></span>
 			</p>
 
 			{#if assetVault.initialized && !assetVault.anyLoaded}
+				<div class="onboarding-strip">
+					<div class="onboard-step">
+						<span class="step-num">1</span>
+						<div>
+							<div class="step-title">ADD GAME FILES</div>
+							<div class="step-desc">Drop your Keen 1–3 files or .zip. They stay private on your device.</div>
+						</div>
+					</div>
+					<div class="onboard-step">
+						<span class="step-num">2</span>
+						<div>
+							<div class="step-title">CREATE OR PRACTICE</div>
+							<div class="step-desc">Host a live ghost race or train solo with checkpoints.</div>
+						</div>
+					</div>
+					<div class="onboard-step">
+						<span class="step-num">3</span>
+						<div>
+							<div class="step-title">SHARE &amp; RACE LIVE</div>
+							<div class="step-desc">Send your room link to friends and race side-by-side!</div>
+						</div>
+					</div>
+				</div>
 				<AssetDropzone {selectedEpisode} />
 			{:else if assetVault.anyLoaded}
 				<div class="asset-summary-bar">
 					<div class="summary-badges">
-						<span class="ega-text-yellow">MOUNTED ASSETS:</span>
+						<span class="ega-text-yellow">INSTALLED EPISODES:</span>
 						{#each [1, 2, 3] as ep (ep)}
 							{@const epNum = ep as VorticonEpisode}
 							<span class={assetVault.assetsLoaded[epNum] ? 'ega-text-green' : 'ega-text-muted'}>
@@ -168,15 +200,15 @@
 							</span>
 						{/each}
 					</div>
-					<button type="button" class="dos-btn summary-btn" onclick={() => (configOpen = true)}>
-						[ CONFIG / ASSETS ]
+					<button type="button" class="dos-btn dos-btn--sm" onclick={() => (configOpen = true)}>
+						[ MANAGE FILES ]
 					</button>
 				</div>
 			{/if}
 
 			<div class="callsign-bar">
 				<label class="callsign-field">
-					<span class="ega-text-yellow">RACER CALLSIGN:</span>
+					<span class="ega-text-yellow">YOUR PLAYER NAME:</span>
 					<input
 						class="dos-input callsign-input"
 						type="text"
@@ -189,11 +221,11 @@
 				</label>
 				<button
 					type="button"
-					class="dos-btn summary-btn"
-					title="Generate random callsign"
+					class="dos-btn dos-btn--sm"
+					title="Generate a random player name"
 					onclick={rollRandomCallsign}
 				>
-					[ RND ]
+					[ RANDOM ]
 				</button>
 			</div>
 
@@ -201,7 +233,7 @@
 				<!-- Create Room -->
 				<div class="dos-window dos-window--dark subpanel">
 					<div class="dos-titlebar">
-						<span>1. CREATE NEW RACE ROOM</span>
+						<span>1. CREATE A RACE ROOM</span>
 						<span>{assetVault.loadedCount}/3 READY</span>
 					</div>
 					<div class="dos-body subpanel-body">
@@ -224,7 +256,7 @@
 											<span class="ep-goal">{EPISODE_META[epNum].goalLabel}</span>
 											<span class="ep-tag-ready">[READY]</span>
 										{:else}
-											<span class="ep-tag-empty">[NO ASSETS]</span>
+											<span class="ep-tag-empty">[ADD FILES]</span>
 										{/if}
 									</span>
 								</button>
@@ -239,11 +271,11 @@
 								onclick={createRoom}
 							>
 								{#if !assetVault.anyLoaded}
-									[ LOAD ASSETS FIRST ]
+									[ ADD GAME FILES FIRST ]
 								{:else if !canCreateSelected}
-									[ NEED EP{selectedEpisode} ASSETS ]
+									[ NEED EP{selectedEpisode} FILES ]
 								{:else}
-									[ LAUNCH EP{selectedEpisode} ROOM ]
+									[ CREATE EP{selectedEpisode} ROOM ]
 								{/if}
 							</button>
 
@@ -253,7 +285,7 @@
 									class="dos-btn load-more-btn"
 									onclick={() => (configOpen = true)}
 								>
-									[ + LOAD MORE IN CONFIG ]
+									[ + ADD MORE EPISODES ]
 								</button>
 							{/if}
 						</div>
@@ -262,7 +294,7 @@
 
 				<!-- Join Room -->
 				<form class="dos-window dos-window--dark subpanel" onsubmit={joinRoom}>
-					<div class="dos-titlebar">2. JOIN EXISTING ROOM</div>
+					<div class="dos-titlebar">2. JOIN A FRIEND'S ROOM</div>
 					<div class="dos-body subpanel-body">
 						<label class="field">
 							<span class="ega-text-yellow">ROOM CODE:</span>
@@ -276,8 +308,8 @@
 						</label>
 
 						<p class="note-text">
-							SIDE-BY-SIDE ZERO-LATENCY LOCAL SIMULATION WITH REAL-TIME TINTED GHOSTS OVER
-							WEBSOCKETS. BRING YOUR OWN *.CK1-CK3 + KEEN*.EXE FILES.
+							RACE LIVE SIDE-BY-SIDE WITH TINTED PLAYER GHOSTS, SHARED SCOREBOARDS, AND STAGE
+							SPLITS.
 						</p>
 
 						<button
@@ -285,7 +317,7 @@
 							class="dos-btn dos-btn--primary"
 							disabled={roomInput.trim().length === 0}
 						>
-							[ CONNECT TO ROOM ]
+							[ JOIN ROOM ]
 						</button>
 					</div>
 				</form>
@@ -294,9 +326,9 @@
 			<!-- Solo Practice Mode -->
 			<div class="dos-window dos-window--dark practice-banner">
 				<div class="dos-titlebar">
-					<span>3. SOLO PRACTICE MODE (OFFLINE SAVE STATES)</span>
+					<span>3. SOLO PRACTICE MODE</span>
 					<span>
-						SAVES: {saveStateVault.totalCount} LOCAL
+						{saveStateVault.totalCount} SAVED
 						{#if saveStateVault.countByEpisode[selectedEpisode] > 0}
 							({saveStateVault.countByEpisode[selectedEpisode]} EP{selectedEpisode})
 						{/if}
@@ -304,9 +336,10 @@
 				</div>
 				<div class="dos-body practice-banner-body">
 					<p class="note-text">
-						TRAIN ANY STAGE AT ANY DIFFICULTY WITH UNLIMITED LOCAL BROWSER SAVE STATES, INSTANT
-						QUICK-SAVE (<strong class="ega-text-yellow">[</strong>) / QUICK-LOAD (<strong class="ega-text-yellow">]</strong>),
-						AND .CX FILE EXPORT/IMPORT. EXCLUDED FROM HIGH SCORES.
+						TRAIN ANY STAGE AT ANY DIFFICULTY WITH INSTANT CHECKPOINTS, QUICK-SAVE (<strong
+							class="ega-text-yellow">[</strong
+						>) / QUICK-LOAD (<strong class="ega-text-yellow">]</strong>), AND SHAREABLE SAVE
+						BACKUPS. NOT RECORDED ON LEADERBOARDS.
 					</p>
 					<button
 						type="button"
@@ -315,11 +348,11 @@
 						onclick={enterPractice}
 					>
 						{#if !assetVault.anyLoaded}
-							[ LOAD ASSETS FIRST ]
+							[ ADD GAME FILES FIRST ]
 						{:else if !canCreateSelected}
-							[ NEED EP{selectedEpisode} ASSETS ]
+							[ NEED EP{selectedEpisode} FILES ]
 						{:else}
-							[ ENTER EP{selectedEpisode} PRACTICE ]
+							[ PRACTICE EP{selectedEpisode} ]
 						{/if}
 					</button>
 				</div>
@@ -345,12 +378,8 @@
 	.titlebar-right {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 8px;
-	}
-
-	.config-btn {
-		padding: 1px 8px;
-		font-size: 11px;
 	}
 
 	.boot-body {
@@ -368,6 +397,75 @@
 		font-size: 12px;
 		line-height: 1.15;
 		overflow-x: auto;
+	}
+
+	.mobile-hero {
+		display: none;
+		padding: 10px 12px;
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-lcyan);
+		color: var(--ega-yellow);
+		font-family: var(--font-vga);
+		font-size: 36px;
+		line-height: 1;
+		letter-spacing: 0.08em;
+		text-align: center;
+	}
+
+	@media (max-width: 640px) {
+		.ascii-banner {
+			display: none;
+		}
+		.mobile-hero {
+			display: block;
+		}
+	}
+
+	.onboarding-strip {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 10px;
+	}
+
+	@media (max-width: 720px) {
+		.onboarding-strip {
+			grid-template-columns: 1fr;
+		}
+	}
+
+	.onboard-step {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		padding: 8px 10px;
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-dgrey);
+	}
+
+	.step-num {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		flex-shrink: 0;
+		background-color: var(--ega-cyan);
+		color: var(--ega-black);
+		font-weight: 700;
+		font-size: 13px;
+	}
+
+	.step-title {
+		font-size: 12px;
+		font-weight: 700;
+		color: var(--ega-yellow);
+	}
+
+	.step-desc {
+		font-size: 11px;
+		color: var(--ega-lgrey);
+		line-height: 1.35;
+		margin-top: 2px;
 	}
 
 	.prompt-line {
@@ -399,11 +497,6 @@
 	.ega-text-muted {
 		color: var(--ega-lgrey);
 		opacity: 0.7;
-	}
-
-	.summary-btn {
-		padding: 2px 8px;
-		font-size: 11px;
 	}
 
 	.callsign-bar {

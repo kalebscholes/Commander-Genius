@@ -223,12 +223,17 @@
 <section class="dos-window radar-panel">
 	<div class="dos-titlebar">
 		<span>
-			C:\KEEN\RADAR.DAT — {EPISODE_META[store.episode].code} OVERALL MAP
+			WORLD MAP RADAR — {EPISODE_META[store.episode].code}
 		</span>
 		<div class="radar-actions">
 			<span class="pin-count">{playerPins.length} ON MAP</span>
-			<button type="button" class="dos-btn toggle-btn" onclick={() => (collapsed = !collapsed)}>
-				{collapsed ? '[ SHOW ]' : '[ HIDE ]'}
+			<button
+				type="button"
+				class="dos-btn dos-btn--sm"
+				aria-expanded={!collapsed}
+				onclick={() => (collapsed = !collapsed)}
+			>
+				{collapsed ? '[ + ]' : '[ - ]'}
 			</button>
 		</div>
 	</div>
@@ -237,8 +242,8 @@
 		<div class="dos-body radar-body">
 			{#if !wm}
 				<div class="radar-empty">
-					BOOT KEEN{store.episode}.EXE TO LOAD THE {EPISODE_META[store.episode].title.toUpperCase()}
-					OVERALL MAP.
+					START EPISODE {store.episode} TO VIEW THE {EPISODE_META[store.episode].title.toUpperCase()}
+					WORLD MAP.
 				</div>
 			{:else}
 				<div
@@ -325,11 +330,6 @@
 
 	.pin-count {
 		font-size: 11px;
-	}
-
-	.toggle-btn {
-		padding: 1px 6px;
-		font-size: 10px;
 	}
 
 	.radar-body {

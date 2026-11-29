@@ -166,12 +166,15 @@
 					<div class="finish-tag">[ RUN COMPLETE — CLOCK LOCKED ]</div>
 				{:else if store.isPaused}
 					<div class="paused-tag">[ TIMER PAUSED — MENU OPEN ]</div>
-				{:else if store.rngSeed !== null}
+				{:else}
 					<div class="seed-badge">
-						STATUS: {store.status.toUpperCase()} | SEED: 0x{(store.rngSeed >>> 0)
-							.toString(16)
-							.toUpperCase()
-							.padStart(8, '0')}
+						{store.status === 'lobby'
+							? 'WAITING IN LOBBY'
+							: store.status === 'countdown'
+								? 'STARTING SOON...'
+								: store.status === 'finished'
+									? 'RACE COMPLETE'
+									: 'RACE IN PROGRESS'}
 					</div>
 				{/if}
 			</div>

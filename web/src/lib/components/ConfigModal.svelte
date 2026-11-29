@@ -23,11 +23,16 @@
 	const CONTROL_PRESET_STORAGE_KEY = 'cg_control_preset';
 	const CRT_SCANLINES_STORAGE_KEY = 'cg_crt_scanlines';
 	const GHOST_LABELS_STORAGE_KEY = 'cg_ghost_labels';
+	const GHOST_MODE_STORAGE_KEY = 'cg_ghost_mode';
+	const SFX_STORAGE_KEY = 'cg_race_sfx';
+
+	type GhostMode = 'full' | 'sprites' | 'hidden';
 
 	let localOS = $state<BrowserOS>('windows');
 	let localMode = $state<StoredControlMode>('classic');
 	let localCrt = $state(true);
-	let localLabels = $state(true);
+	let localGhostMode = $state<GhostMode>('full');
+	let localSfx = $state(true);
 
 	$effect(() => {
 		if (!open || typeof window === 'undefined' || store) return;
@@ -42,8 +47,15 @@
 			}
 			const savedCrt = window.localStorage.getItem(CRT_SCANLINES_STORAGE_KEY);
 			localCrt = savedCrt === null ? true : savedCrt !== '0';
-			const savedLabels = window.localStorage.getItem(GHOST_LABELS_STORAGE_KEY);
-			localLabels = savedLabels === null ? true : savedLabels !== '0';
+			const savedGhostMode = window.localStorage.getItem(GHOST_MODE_STORAGE_KEY);
+			if (savedGhostMode === 'full' || savedGhostMode === 'sprites' || savedGhostMode === 'hidden') {
+				localGhostMode = savedGhostMode;
+			} else {
+				const savedLabels = window.localStorage.getItem(GHOST_LABELS_STORAGE_KEY);
+				localGhostMode = savedLabels === '0' ? 'sprites' : 'full';
+			}
+			const savedSfx = window.localStorage.getItem(SFX_STORAGE_KEY);
+			localSfx = savedSfx === null ? true : savedSfx !== '0';
 		} catch {
 			localMode = fallback;
 		}
@@ -52,7 +64,11 @@
 	const activeOS = $derived(store ? store.browserOS : localOS);
 	const activeMode = $derived(store ? store.controlMode : localMode);
 	const activeCrt = $derived(store ? store.crtScanlines : localCrt);
-	const activeLabels = $derived(store ? store.showGhostLabels : localLabels);
+	const activeGhostMode = $derived(store ? store.ghostDisplayMode : localGhostMode);
+	const activeSfx = $derived(store ? store.sfxEnabled : localSfx);
+	const ghostModeLabel = $derived(
+		activeGhostMode === 'full' ? 'ALL' : activeGhostMode === 'sprites' ? 'NO TAGS' : 'OFF'
+	);
 	const osBadge = $derived(getOsBadgeLabel(activeOS));
 
 	const PRESETS: { id: ControlPresetId; label: string; desc: string }[] = [
@@ -91,15 +107,33 @@
 		}
 	}
 
-	function toggleLabels() {
+	function cycleGhosts() {
 		if (store) {
-			store.toggleGhostLabels();
+			store.cycleGhostDisplayMode();
 			return;
 		}
-		localLabels = !localLabels;
+		const order: GhostMode[] = ['full', 'sprites', 'hidden'];
+		const next = order[(order.indexOf(localGhostMode) + 1) % order.length];
+		localGhostMode = next;
 		if (typeof window !== 'undefined') {
 			try {
-				window.localStorage.setItem(GHOST_LABELS_STORAGE_KEY, localLabels ? '1' : '0');
+				window.localStorage.setItem(GHOST_MODE_STORAGE_KEY, next);
+				window.localStorage.setItem(GHOST_LABELS_STORAGE_KEY, next === 'full' ? '1' : '0');
+			} catch {
+				// Ignore storage errors
+			}
+		}
+	}
+
+	function toggleSfx() {
+		if (store) {
+			store.toggleSfx();
+			return;
+		}
+		localSfx = !localSfx;
+		if (typeof window !== 'undefined') {
+			try {
+				window.localStorage.setItem(SFX_STORAGE_KEY, localSfx ? '1' : '0');
 			} catch {
 				// Ignore storage errors
 			}
@@ -128,7 +162,7 @@
 		class="config-backdrop"
 		role="dialog"
 		aria-modal="true"
-		aria-label="System and Asset Configuration"
+		aria-label="Settings and Game Files"
 		tabindex="-1"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) closeModal();
@@ -139,9 +173,9 @@
 	>
 		<div class="dos-window config-modal">
 			<div class="dos-titlebar">
-				<span>C:\KEEN\CONFIG.EXE — SYSTEM &amp; ASSET CONFIG</span>
-				<button type="button" class="dos-btn close-btn" onclick={closeModal}>
-					[ ESC / CLOSE ]
+				<span>SETTINGS &amp; GAME FILES</span>
+				<button type="button" class="dos-btn dos-btn--sm" onclick={closeModal}>
+					[ CLOSE ]
 				</button>
 			</div>
 
@@ -150,7 +184,7 @@
 
 				<section class="dos-window dos-window--dark">
 					<div class="dos-titlebar">
-						<span>KEYMAP PRESET (OS: {osBadge})</span>
+						<span>KEYBOARD CONTROLS ({osBadge})</span>
 						<span>{activeMode.toUpperCase()}</span>
 					</div>
 					<div class="dos-body keymap-body">
@@ -169,7 +203,7 @@
 						</div>
 						{#if activeOS === 'macos' && activeMode === 'classic'}
 							<div class="macos-note">
-								[!] MACOS NOTE: CTRL + ARROWS SWITCHES MISSION CONTROL DESKTOPS.
+								[!] MACOS TIP: CTRL + ARROWS SWITCHES MAC DESKTOPS — TRY THE MACOS PRESET.
 							</div>
 						{/if}
 					</div>
@@ -177,7 +211,7 @@
 
 				<section class="dos-window dos-window--dark">
 					<div class="dos-titlebar">
-						<span>DISPLAY OPTIONS</span>
+						<span>DISPLAY &amp; AUDIO</span>
 						<span>CRT: {activeCrt ? 'ON' : 'OFF'}</span>
 					</div>
 					<div class="dos-body display-opts-body">
@@ -188,15 +222,23 @@
 								class:dos-btn--active={activeCrt}
 								onclick={toggleCrt}
 							>
-								{activeCrt ? '[ CRT: ON ]' : '[ CRT: OFF ]'}
+								{activeCrt ? '[ CRT SCANLINES: ON ]' : '[ CRT SCANLINES: OFF ]'}
 							</button>
 							<button
 								type="button"
 								class="dos-btn opt-btn"
-								class:dos-btn--active={activeLabels}
-								onclick={toggleLabels}
+								class:dos-btn--active={activeGhostMode !== 'hidden'}
+								onclick={cycleGhosts}
 							>
-								{activeLabels ? '[ LABELS: ON ]' : '[ LABELS: OFF ]'}
+								[ GHOSTS: {ghostModeLabel} ]
+							</button>
+							<button
+								type="button"
+								class="dos-btn opt-btn"
+								class:dos-btn--active={activeSfx}
+								onclick={toggleSfx}
+							>
+								{activeSfx ? '[ SOUND EFFECTS: ON ]' : '[ SOUND EFFECTS: OFF ]'}
 							</button>
 						</div>
 					</div>
@@ -222,19 +264,16 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		padding: 16px;
+		padding: 12px;
 		overflow-y: auto;
 	}
 
 	.config-modal {
 		width: 100%;
 		max-width: 720px;
+		max-height: 92vh;
+		overflow-y: auto;
 		box-shadow: 10px 10px 0 var(--ega-black);
-	}
-
-	.close-btn {
-		padding: 1px 8px;
-		font-size: 11px;
 	}
 
 	.config-body {

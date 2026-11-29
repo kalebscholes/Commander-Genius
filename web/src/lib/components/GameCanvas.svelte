@@ -250,7 +250,7 @@
 		</div>
 	{:else}
 		<div class="dos-titlebar">
-			<span>VGA/EGA DISPLAY — 320x200 PIXEL-PERFECT</span>
+			<span>GAME SCREEN</span>
 			<div class="toolbar-actions">
 				{#if store.practiceMode && !store.engineStarted && !store.isRaceLockedOut}
 					<button
@@ -260,11 +260,11 @@
 						onclick={() => store.launchEngine()}
 					>
 						{#if !store.wasmReady}
-							[ LOADING WASM... ]
+							[ STARTING... ]
 						{:else if !store.hasEpisodeAssets}
 							[ NEED EP{store.episode} FILES ]
 						{:else}
-							[ BOOT KEEN{store.episode}.EXE ]
+							[ START EPISODE {store.episode} ]
 						{/if}
 					</button>
 				{/if}
@@ -421,19 +421,19 @@
 						</div>
 						<div class="dos-body overlay-body">
 							{#if !store.wasmReady}
-								<p class="ega-text-cyan">INITIALIZING WEBASSEMBLY RUNTIME...</p>
+								<p class="ega-text-cyan">STARTING GAME ENGINE...</p>
 							{:else if !store.hasEpisodeAssets}
 								<p class="ega-text-yellow">
-									DROP EPISODE {store.episode} FILES ABOVE TO BOOT COMMANDER GENIUS.
+									ADD EPISODE {store.episode} FILES ABOVE TO START PLAYING.
 								</p>
 								{#if onOpenConfig}
 									<button type="button" class="dos-btn" onclick={onOpenConfig}>
-										[ OPEN ASSET CONFIG ]
+										[ OPEN SETTINGS ]
 									</button>
 								{/if}
 							{:else if store.practiceMode}
 								<p class="ega-text-green">
-									ASSETS READY. WARP TO ANY STAGE, LOAD A SAVED STATE ON THE RIGHT, OR BOOT THE TITLE SCREEN.
+									READY TO PLAY! JUMP TO ANY STAGE, LOAD A CHECKPOINT, OR START FROM THE TITLE SCREEN.
 								</p>
 								<div class="overlay-btn-row">
 									<button
@@ -448,11 +448,11 @@
 										class="dos-btn"
 										onclick={() => store.launchEngine()}
 									>
-										[ BOOT KEEN{store.episode}.EXE ]
+										[ START EPISODE {store.episode} ]
 									</button>
 								</div>
 							{:else}
-								<p class="ega-text-cyan">LOADING KEEN{store.episode}.EXE...</p>
+								<p class="ega-text-cyan">LOADING EPISODE {store.episode}...</p>
 							{/if}
 						</div>
 					</div>
@@ -463,8 +463,7 @@
 						<div class="dos-titlebar">RACE IN PROGRESS</div>
 						<div class="dos-body overlay-body">
 							<p class="ega-text-cyan">
-								A COMPETITIVE RACE IS CURRENTLY UNDERWAY. SET YOUR CALLSIGN/COLOR ON THE RIGHT,
-								THEN ENTER AT 00:00.00.
+								A RACE IS ALREADY UNDERWAY. SET YOUR PLAYER NAME &amp; COLOR, THEN JOIN AT 00:00.00.
 							</p>
 							<div class="overlay-btn-row">
 								<button
@@ -601,7 +600,7 @@
 			{#if store.status === 'countdown' && store.countdownRemainingMs > 0}
 				<div class="countdown-overlay">
 					<div class="countdown-box">
-						<div class="countdown-label">SYNCING RNG &amp; STARTING IN</div>
+						<div class="countdown-label">GET READY! STARTING IN</div>
 						<div class="countdown-digit">{countdownSec}</div>
 					</div>
 				</div>
@@ -610,7 +609,7 @@
 
 		{#if !store.isFullscreen}
 			<div class="controls-bar">
-				<div class="controls-hint">
+				<div class="controls-hint controls-hint--desktop">
 					<span class="os-badge">[{store.osBadge}]</span>
 					<span>
 						MOVE: <strong class="key-cap">{moveLabel}</strong> | JUMP:
@@ -620,6 +619,9 @@
 						<strong class="key-cap">{statusLabel}</strong> | MENU:
 						<strong class="key-cap">{menuLabel}</strong>
 					</span>
+				</div>
+				<div class="controls-hint controls-hint--mobile">
+					<span class="ega-text-cyan">KEYBOARD RECOMMENDED FOR GAMEPLAY</span>
 				</div>
 			</div>
 
@@ -648,13 +650,14 @@
 	}
 
 	.fs-topbar {
-		height: 44px;
+		min-height: 44px;
+		height: auto;
 		flex-shrink: 0;
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
-		gap: 10px;
-		padding: 0 12px;
+		gap: 8px 10px;
+		padding: 6px 12px;
 		background-color: #050814;
 		border-bottom: 2px solid var(--ega-dgrey);
 	}
@@ -663,7 +666,18 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		flex-wrap: nowrap;
+		flex-wrap: wrap;
+	}
+
+	@media (max-width: 768px) {
+		.fs-topbar {
+			grid-template-columns: 1fr;
+			justify-items: center;
+			padding: 6px 8px;
+		}
+		.fs-controls {
+			justify-content: center;
+		}
 	}
 
 	.fs-btn {
@@ -973,6 +987,19 @@
 		gap: 6px;
 		font-size: 12px;
 		color: var(--ega-lgrey);
+	}
+
+	.controls-hint--mobile {
+		display: none;
+	}
+
+	@media (max-width: 768px), (pointer: coarse) {
+		.controls-hint--desktop {
+			display: none;
+		}
+		.controls-hint--mobile {
+			display: flex;
+		}
 	}
 
 	.os-badge {

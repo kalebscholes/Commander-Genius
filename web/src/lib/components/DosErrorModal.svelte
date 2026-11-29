@@ -52,12 +52,12 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<!-- Non-fatal DOS ERR.LOG Console Banner -->
+<!-- Non-fatal Notice Banner -->
 {#if warnings.length > 0}
 	<div class="dos-window dos-window--alert" role="alert">
 		<div class="dos-titlebar dos-titlebar--red">
-			<span>C:\DOS\ERR.LOG — {warnings.length} SYSTEM WARNING(S)</span>
-			<button type="button" class="dos-btn err-clear-btn" onclick={() => store.clearErrors()}>
+			<span>NOTICES ({warnings.length})</span>
+			<button type="button" class="dos-btn dos-btn--sm" onclick={() => store.clearErrors()}>
 				[ CLEAR ALL ]
 			</button>
 		</div>
@@ -66,14 +66,13 @@
 				<div class="err-row">
 					<div class="err-msg">
 						<span class="ega-text-yellow">[{err.timestamp}]</span>
-						<span class="ega-text-white">[{err.source}:{err.code}]</span>
 						<span class="ega-text-red">{err.message}</span>
 					</div>
 					<div class="err-actions">
 						{#if err.retry}
 							<button
 								type="button"
-								class="dos-btn err-mini-btn"
+								class="dos-btn dos-btn--sm"
 								onclick={() => {
 									const fn = err.retry;
 									store.dismissError(err.id);
@@ -85,10 +84,10 @@
 						{/if}
 						<button
 							type="button"
-							class="dos-btn err-mini-btn"
+							class="dos-btn dos-btn--sm"
 							onclick={() => store.dismissError(err.id)}
 						>
-							[ IGNORE ]
+							[ DISMISS ]
 						</button>
 					</div>
 				</div>
@@ -97,24 +96,24 @@
 	</div>
 {/if}
 
-<!-- Fatal MS-DOS INT 24h Critical Error Dialog -->
+<!-- Fatal Error Dialog -->
 {#if fatal}
-	<div class="dos-modal-backdrop" role="dialog" aria-modal="true" aria-label="Critical DOS Error">
+	<div class="dos-modal-backdrop" role="dialog" aria-modal="true" aria-label="Something Went Wrong">
 		<div class="dos-window dos-window--alert dos-modal-box">
 			<div class="dos-titlebar dos-titlebar--red">
-				<span>*** CRITICAL DOS ERROR — INT 24H ***</span>
-				<span>{fatal.source}:{fatal.code}</span>
+				<span>SOMETHING WENT WRONG</span>
+				<span>{fatal.code}</span>
 			</div>
 
 			<div class="dos-body dos-modal-body">
 				<div class="fault-banner">
-					GENERAL PROTECTION FAULT IN {fatal.source} SUBSYSTEM AT {fatal.timestamp}
+					THE GAME ENGINE WAS INTERRUPTED AT {fatal.timestamp}.
 				</div>
 
 				<pre class="fault-trace">{fatal.message}</pre>
 
 				<div class="abort-retry-line">
-					Abort, Retry, Ignore? <span class="dos-cursor"></span>
+					Try again or dismiss to continue. <span class="dos-cursor"></span>
 				</div>
 
 				<div class="modal-buttons">
@@ -137,12 +136,6 @@
 {/if}
 
 <style>
-	.err-clear-btn,
-	.err-mini-btn {
-		padding: 2px 8px;
-		font-size: 11px;
-	}
-
 	.err-log-list {
 		background-color: var(--ega-black);
 		display: flex;

@@ -5,6 +5,7 @@
 	import type { VorticonEpisode } from '#lib/net/protocol';
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
+	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
 	import OverworldMap from '#lib/components/OverworldMap.svelte';
 	import PracticeControls from '#lib/components/PracticeControls.svelte';
@@ -13,6 +14,7 @@
 
 	const store = new RaceStore();
 	let configOpen = $state(false);
+	let highScoresOpen = $state(false);
 
 	onMount(() => {
 		const epParam = Number(page.url.searchParams.get('ep'));
@@ -48,19 +50,28 @@
 	selectedEpisode={store.episode}
 />
 
+<HighScoresModal
+	open={highScoresOpen}
+	onClose={() => (highScoresOpen = false)}
+	initialEpisode={store.episode}
+/>
+
 <div class="practice-shell">
 	<header class="dos-window topbar">
 		<div class="dos-titlebar">
 			<span>
-				C:\KEEN\PRACTICE&gt; EP{store.episode} // LOCAL SAVE STATES
+				SOLO PRACTICE — EPISODE {store.episode}
 				<span class="dos-cursor"></span>
 			</span>
 			<div class="topbar-actions">
-				<span class="practice-pill">[ SOLO OFFLINE · HIGH SCORES OFF ]</span>
-				<button type="button" class="dos-btn config-btn" onclick={() => (configOpen = true)}>
-					[ CONFIG / ASSETS ]
+				<span class="practice-pill">SOLO OFFLINE</span>
+				<button type="button" class="dos-btn dos-btn--sm" onclick={() => (highScoresOpen = true)}>
+					[ LEADERBOARD ]
 				</button>
-				<a href="/" class="exit-link">[ ESC: EXIT TO DOS ]</a>
+				<button type="button" class="dos-btn dos-btn--sm" onclick={() => (configOpen = true)}>
+					[ SETTINGS ]
+				</button>
+				<a href="/" class="exit-link">[ HOME ]</a>
 			</div>
 		</div>
 	</header>
@@ -68,17 +79,17 @@
 	<DosErrorModal {store} />
 
 	<div class="practice-grid">
-		<div class="main-col">
+		<div class="main-col" class:main-col--fullscreen={store.isFullscreen}>
 			{#if store.assetsInitialized && !store.hasEpisodeAssets}
 				<AssetDropzone {store} selectedEpisode={store.episode} />
 			{/if}
 			<GameCanvas {store} onOpenConfig={() => (configOpen = true)} />
-			<OverworldMap {store} />
 		</div>
 
 		<div class="side-col">
 			<PracticeControls {store} />
 			<SaveStatesPanel {store} />
+			<OverworldMap {store} />
 		</div>
 	</div>
 </div>
@@ -97,7 +108,7 @@
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
-		gap: 10px;
+		gap: 8px 10px;
 	}
 
 	.practice-pill {
@@ -105,12 +116,7 @@
 		font-weight: 700;
 		color: var(--ega-black);
 		background-color: var(--ega-yellow);
-		padding: 1px 6px;
-	}
-
-	.config-btn {
-		padding: 1px 8px;
-		font-size: 11px;
+		padding: 2px 6px;
 	}
 
 	.exit-link {
@@ -125,7 +131,7 @@
 
 	.practice-grid {
 		display: grid;
-		grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
+		grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
 		gap: 14px;
 		align-items: start;
 	}
@@ -137,9 +143,25 @@
 		gap: 14px;
 	}
 
+	.main-col {
+		position: sticky;
+		top: 14px;
+		z-index: 30;
+	}
+
+	.main-col--fullscreen {
+		position: static;
+		z-index: auto;
+	}
+
 	@media (max-width: 980px) {
 		.practice-grid {
 			grid-template-columns: 1fr;
+		}
+
+		.main-col {
+			position: static;
+			z-index: auto;
 		}
 	}
 </style>

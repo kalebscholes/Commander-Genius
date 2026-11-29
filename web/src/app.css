@@ -81,11 +81,12 @@ a:hover {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	flex-wrap: wrap;
+	gap: 6px 8px;
 	background-color: var(--ega-cyan);
 	color: var(--ega-black);
 	font-weight: 700;
-	padding: 4px 10px;
+	padding: 5px 10px;
 	border-bottom: 2px solid var(--ega-black);
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
@@ -119,6 +120,11 @@ a:hover {
 	cursor: pointer;
 	text-transform: uppercase;
 	letter-spacing: 0.03em;
+}
+
+.dos-btn--sm {
+	padding: 2px 8px;
+	font-size: 11px;
 }
 
 .dos-btn:hover:not(:disabled) {
@@ -174,6 +180,14 @@ a:hover {
 .dos-select:focus {
 	border-color: var(--ega-yellow);
 	color: var(--ega-yellow);
+}
+
+/* Accessible keyboard focus indicators */
+.dos-btn:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible {
+	outline: 2px solid var(--ega-yellow);
+	outline-offset: 2px;
 }
 
 /* Blinking block cursor */
@@ -243,4 +257,30 @@ a:hover {
 }
 .ega-text-red {
 	color: var(--ega-lred);
+}
+
+/* Touch & Mobile Ergonomics */
+@media (max-width: 768px), (pointer: coarse) {
+	.dos-btn {
+		min-height: 40px;
+		padding: 8px 12px;
+	}
+
+	.dos-btn--sm {
+		min-height: 36px;
+		padding: 5px 10px;
+		font-size: 11px;
+	}
+
+	.dos-input,
+	.dos-select {
+		min-height: 40px;
+		font-size: 16px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.dos-cursor {
+		animation: none;
+	}
 }

@@ -55,8 +55,8 @@
 	>
 		<div class="dos-window dropout-modal">
 			<div class="dos-titlebar dos-titlebar--danger">
-				<span id="dropout-modal-title">C:\KEEN\RACE — WARNING: DROP OUT OF RACE?</span>
-				<button type="button" class="dos-btn close-btn" onclick={onCancel}> [ ESC ] </button>
+				<span id="dropout-modal-title">DROP OUT OF RACE?</span>
+				<button type="button" class="dos-btn dos-btn--sm" onclick={onCancel}> [ CLOSE ] </button>
 			</div>
 
 			<div class="dos-body dropout-body">
@@ -101,7 +101,7 @@
 							[ FORFEIT &amp; SPECTATE (DNF) ]
 						</button>
 						<button type="button" class="dos-btn dos-btn--danger" onclick={onLeaveRoom}>
-							[ LEAVE ROOM (EXIT TO DOS) ]
+							[ LEAVE ROOM ]
 						</button>
 					</div>
 				</div>
@@ -132,11 +132,6 @@
 	.dos-titlebar--danger {
 		background-color: var(--ega-red);
 		color: var(--ega-white);
-	}
-
-	.close-btn {
-		padding: 1px 8px;
-		font-size: 11px;
 	}
 
 	.dropout-body {

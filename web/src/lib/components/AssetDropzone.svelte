@@ -27,20 +27,20 @@
 
 		errorMsg = null;
 		warningMsgs = [];
-		statusMsg = `COPYING ${files.length} FILE(S) TO C:\\KEEN...`;
+		statusMsg = `LOADING ${files.length} FILE(S)...`;
 		try {
 			const res = store
 				? await store.ingestAssetFiles(files, persistToStorage)
 				: await assetVault.ingestFiles(files, persistToStorage);
 			warningMsgs = res.warnings;
 			if (res.written === 0) {
-				errorMsg = 'NO KEEN1-3 ASSETS FOUND (*.CK1-CK3, KEEN1-3.EXE, OR .ZIP).';
+				errorMsg = 'NO KEEN 1–3 GAME FILES FOUND (*.CK1–CK3, KEEN1–3.EXE, OR .ZIP).';
 				statusMsg = null;
 			} else {
-				statusMsg = `MOUNTED ${res.written} FILE(S) INTO VFS.`;
+				statusMsg = `LOADED ${res.written} FILE(S) — READY TO PLAY!`;
 			}
 		} catch (err) {
-			errorMsg = err instanceof Error ? err.message : 'FAILED TO INGEST FILES';
+			errorMsg = err instanceof Error ? err.message : 'COULD NOT READ THOSE FILES.';
 			statusMsg = null;
 		}
 	}
@@ -67,7 +67,7 @@
 		} else {
 			await assetVault.clearAssets();
 		}
-		statusMsg = 'BROWSER ASSET CACHE CLEARED.';
+		statusMsg = 'SAVED GAME FILES CLEARED FROM THIS DEVICE.';
 		errorMsg = null;
 		warningMsgs = [];
 	}
@@ -75,8 +75,8 @@
 
 <section class="dos-window" class:dos-window--dark={compact}>
 	<div class="dos-titlebar">
-		<span>A:\DISK_LDR.EXE — USER ASSET LOADER</span>
-		<span>VFS: /KEEN/GAMES</span>
+		<span>GAME FILES</span>
+		<span>SAVED ON THIS DEVICE</span>
 	</div>
 	<div class="dos-body space-y">
 		<div
@@ -85,6 +85,7 @@
 			class:dropzone--active={dragging}
 			role="button"
 			tabindex="0"
+			aria-label="Choose or drop your Commander Keen 1-3 game files"
 			ondragover={(e) => {
 				e.preventDefault();
 				dragging = true;
@@ -93,14 +94,17 @@
 			ondrop={handleDrop}
 			onclick={() => fileInput?.click()}
 			onkeydown={(e) => {
-				if (e.key === 'Enter' || e.key === ' ') fileInput?.click();
+				if (e.key === 'Enter' || e.key === ' ') {
+					e.preventDefault();
+					fileInput?.click();
+				}
 			}}
 		>
 			<div class="ega-text-yellow">
-				INSERT DISK / DROP *.CK1-CK3 + KEEN*.EXE (OR .ZIP) INTO C:\KEEN
+				TAP OR DROP YOUR KEEN 1–3 FILES (OR .ZIP) HERE
 			</div>
 			<div class="dropzone-sub">
-				NO COPYRIGHTED ASSETS ARE BUNDLED. CLICK OR DRAG YOUR OWN VORTICONS FILES HERE.
+				FILES STAY PRIVATE IN YOUR BROWSER — NEVER UPLOADED TO ANY SERVER.
 			</div>
 			<input
 				bind:this={fileInput}
@@ -127,17 +131,17 @@
 		<div class="controls-row">
 			<label class="idbfs-toggle">
 				<input type="checkbox" bind:checked={persistToStorage} />
-				<span>CACHE IN BROWSER STORAGE</span>
+				<span>REMEMBER FILES ON THIS DEVICE</span>
 			</label>
 
 			<div class="btn-group">
 				<button
 					type="button"
-					class="dos-btn"
+					class="dos-btn dos-btn--sm"
 					disabled={!assetVault.anyLoaded}
 					onclick={handleClear}
 				>
-					[ CLEAR CACHE ]
+					[ CLEAR SAVED FILES ]
 				</button>
 			</div>
 		</div>
@@ -147,12 +151,12 @@
 		{/if}
 		{#each warningMsgs as warn (warn)}
 			<div class="dos-status-warn" role="status">
-				<strong>[WARN]</strong> {warn}
+				<strong>[NOTE]</strong> {warn}
 			</div>
 		{/each}
 		{#if errorMsg}
 			<div class="dos-status-err" role="alert">
-				<strong>[DISK ERROR]</strong> {errorMsg}
+				<strong>[ERROR]</strong> {errorMsg}
 			</div>
 		{/if}
 	</div>
@@ -193,6 +197,12 @@
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
 		gap: 8px;
+	}
+
+	@media (max-width: 480px) {
+		.episode-status-row {
+			grid-template-columns: 1fr;
+		}
 	}
 
 	.ep-badge {

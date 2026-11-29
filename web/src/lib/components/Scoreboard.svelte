@@ -175,7 +175,7 @@
 
 <section class="dos-window">
 	<div class="dos-titlebar">
-		<span>C:\KEEN\SCORES.DAT — LIVE SCOREBOARD</span>
+		<span>LIVE SCOREBOARD</span>
 		<div class="sb-header-actions">
 			<span class="sb-mode-tag">
 				{store.raceMode === 'level_by_level' ? 'LEVEL-BY-LEVEL' : 'FULL EPISODE'}
@@ -481,7 +481,7 @@
 
 			<div class="sb-footer-row">
 				<div class="sb-footer">
-					CLICK ANY RACER ROW FOR LEVEL DETAILS | PRESS ESC TO PAUSE &amp; OPEN LOBBY
+					TAP ANY RACER FOR STAGE SPLITS · ESC TO PAUSE
 				</div>
 				<div class="sb-footer-actions">
 					{#if store.podiumDismissed && (store.selfFinished || store.allRacersConcluded)}
