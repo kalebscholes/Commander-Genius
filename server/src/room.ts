@@ -183,6 +183,7 @@ export class RaceRoom {
       entry.player.lives = 3;
       entry.player.levelSplits = {};
       entry.player.finishedMs = null;
+      entry.player.runStartAt = null;
       entry.player.droppedOut = false;
       entry.player.dnfReason = null;
       entry.activeStageId = 0;
@@ -217,6 +218,7 @@ export class RaceRoom {
       lives: 3,
       levelSplits: {},
       finishedMs: null,
+      runStartAt: null,
       droppedOut: false,
       dnfReason: null,
     };
@@ -237,6 +239,12 @@ export class RaceRoom {
       this.hostId = playerId;
     }
 
+    const now = Date.now();
+    const resolvedStatus: RaceStatus =
+      this.status === "countdown" && this.raceStartAt !== null && now >= this.raceStartAt
+        ? "racing"
+        : this.status;
+
     this.send(socket, {
       type: "welcome",
       selfId: playerId,
@@ -245,7 +253,8 @@ export class RaceRoom {
       difficulty: this.difficulty,
       raceMode: this.raceMode,
       startLevel: this.startLevel,
-      status: this.status,
+      status: resolvedStatus,
+      serverNow: now,
       raceStartAt: this.raceStartAt,
       rngSeed: this.rngSeed,
       players: this.getPlayersList(),
@@ -395,6 +404,7 @@ export class RaceRoom {
           entry.player.score = 0;
           entry.player.lives = 3;
           entry.player.finishedMs = null;
+          entry.player.runStartAt = this.raceStartAt;
           entry.player.droppedOut = false;
           entry.player.dnfReason = null;
 
@@ -429,6 +439,67 @@ export class RaceRoom {
         break;
       }
 
+      case "join_active_race": {
+        if (
+          this.status === "lobby" ||
+          this.raceStartAt === null ||
+          this.rngSeed === null ||
+          player.droppedOut ||
+          player.runStartAt !== null
+        ) {
+          break;
+        }
+
+        const now = Date.now();
+        let countdownSeconds: number;
+        let personalStartAt: number;
+        if (now < this.raceStartAt) {
+          // Align to the room's active initial countdown so everyone launches together
+          countdownSeconds = Math.max(1, Math.ceil((this.raceStartAt - now) / 1000));
+          personalStartAt = this.raceStartAt;
+        } else {
+          countdownSeconds = Math.max(1, Math.min(10, Math.round(msg.countdownSeconds ?? 3)));
+          personalStartAt = now + countdownSeconds * 1000;
+        }
+
+        player.ready = false;
+        player.levelId = this.startLevel;
+        player.lastWorldX = null;
+        player.lastWorldY = null;
+        player.completedMask = 0;
+        player.itemsMask = 0;
+        player.score = 0;
+        player.lives = 3;
+        player.levelSplits = {};
+        player.finishedMs = null;
+        player.runStartAt = personalStartAt;
+        player.droppedOut = false;
+        player.dnfReason = null;
+
+        peer.activeStageId = this.startLevel >= 1 ? this.startLevel : 0;
+        peer.stageEnteredAt = this.startLevel >= 1 ? personalStartAt : null;
+        peer.stageEnteredScore = 0;
+        peer.isPaused = false;
+        peer.pauseStartedAt = null;
+        peer.pausedTotalMs = 0;
+        peer.stagePausedTotalMs = 0;
+
+        this.broadcast({ type: "player_updated", player });
+
+        this.send(peer.socket, {
+          type: "race_start",
+          rngSeed: this.rngSeed,
+          countdownSeconds,
+          difficulty: this.difficulty,
+          raceMode: this.raceMode,
+          startLevel: this.startLevel,
+          serverNow: now,
+          raceStartAt: personalStartAt,
+          isLateJoin: true,
+        });
+        break;
+      }
+
       case "reset_race": {
         if (player.playerId !== this.hostId) return;
         this.status = "lobby";
@@ -443,7 +514,8 @@ export class RaceRoom {
         if (
           (this.status !== "countdown" && this.status !== "racing") ||
           player.droppedOut ||
-          player.finishedMs !== null
+          player.finishedMs !== null ||
+          player.runStartAt === null
         ) {
           break;
         }
@@ -479,14 +551,20 @@ export class RaceRoom {
       }
 
       case "telemetry": {
-        // Ignore stale in-flight telemetry once the room has been reset to lobby or player dropped out
-        if (this.status === "lobby" || this.raceStartAt === null || player.droppedOut) {
+        // Ignore stale in-flight telemetry once the room has been reset to lobby, player dropped out, or late arrival hasn't entered yet
+        if (
+          this.status === "lobby" ||
+          this.raceStartAt === null ||
+          player.droppedOut ||
+          player.runStartAt === null
+        ) {
           break;
         }
 
+        const effectiveStartAt = player.runStartAt;
         const now = Date.now();
         const isPausedNow = Boolean(msg.paused);
-        if (now >= this.raceStartAt) {
+        if (now >= effectiveStartAt) {
           if (isPausedNow && !peer.isPaused) {
             peer.isPaused = true;
             peer.pauseStartedAt = now;
@@ -523,7 +601,7 @@ export class RaceRoom {
           peer.isPaused && peer.pauseStartedAt !== null
             ? Math.max(0, now - peer.pauseStartedAt)
             : 0;
-        const elapsedMs = Math.max(0, now - this.raceStartAt - peer.pausedTotalMs - activePauseMs);
+        const elapsedMs = Math.max(0, now - effectiveStartAt - peer.pausedTotalMs - activePauseMs);
         const safeScore = Number.isFinite(msg.score)
           ? Math.max(0, Math.round(msg.score))
           : player.score;
@@ -532,7 +610,7 @@ export class RaceRoom {
         // Track when a player enters a new stage so we can compute individual level time & score delta
         if (msg.levelId >= 1 && msg.levelId <= 16 && msg.levelId !== peer.activeStageId) {
           peer.activeStageId = msg.levelId;
-          peer.stageEnteredAt = Math.max(now, this.raceStartAt);
+          peer.stageEnteredAt = Math.max(now, effectiveStartAt);
           peer.stageEnteredScore = safeScore;
           peer.stagePausedTotalMs = 0;
         } else if (msg.levelId === 0) {
@@ -559,7 +637,7 @@ export class RaceRoom {
                 splitTimeMs = priorAccumMs + durationMs;
                 scoreDelta = safeScore;
               } else {
-                const enteredAt = peer.stageEnteredAt ?? this.raceStartAt;
+                const enteredAt = peer.stageEnteredAt ?? effectiveStartAt;
                 durationMs = Math.max(
                   0,
                   now - enteredAt - peer.stagePausedTotalMs - activePauseMs

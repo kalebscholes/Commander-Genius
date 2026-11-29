@@ -358,6 +358,11 @@ CG_WEB_EXPORT void freeze_for_countdown(int seconds, uint32_t rng_seed)
     g_telemetry.countdown_ms_remaining = std::max(0, seconds) * 1000;
 }
 
+CG_WEB_EXPORT void set_countdown_remaining_ms(int ms)
+{
+    g_telemetry.countdown_ms_remaining = std::max(0, ms);
+}
+
 CG_WEB_EXPORT void reset_race_to_lobby()
 {
     g_pending_race_start = false;

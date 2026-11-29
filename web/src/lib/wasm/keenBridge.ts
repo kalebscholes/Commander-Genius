@@ -110,6 +110,37 @@ export class KeenWasmBridge {
 	private cachedHeapF32: Float32Array | null = null;
 	private started = false;
 	private idbfsMounted = false;
+	private editableInputGuardInstalled = false;
+
+	private installEditableInputGuard() {
+		if (this.editableInputGuardInstalled || typeof window === 'undefined') return;
+		this.editableInputGuardInstalled = true;
+
+		const guard = (e: KeyboardEvent) => {
+			const target = (e.target ?? document.activeElement) as HTMLElement | null;
+			const isEditable =
+				target instanceof HTMLInputElement ||
+				target instanceof HTMLTextAreaElement ||
+				target instanceof HTMLSelectElement ||
+				Boolean(target?.isContentEditable);
+			if (!isEditable) return;
+
+			if (
+				e.type === 'keydown' &&
+				e.key === 'Enter' &&
+				target instanceof HTMLInputElement &&
+				!target.form
+			) {
+				target.blur();
+			}
+			// Prevent Emscripten SDL2's window capture listener from calling preventDefault()
+			e.stopImmediatePropagation();
+		};
+
+		window.addEventListener('keydown', guard, { capture: true });
+		window.addEventListener('keyup', guard, { capture: true });
+		window.addEventListener('keypress', guard, { capture: true });
+	}
 
 	private fnGetProjectedGhostCount: (() => number) | null = null;
 	private fnUpdateGhost: ((...args: number[]) => void) | null = null;
@@ -120,6 +151,7 @@ export class KeenWasmBridge {
 	private fnStartRaceAtLevel: ((seconds: number, seed: number, startLevel: number) => void) | null =
 		null;
 	private fnFreezeCountdown: ((seconds: number, seed: number) => void) | null = null;
+	private fnSetCountdownRemainingMs: ((ms: number) => void) | null = null;
 	private fnResetRaceToLobby: (() => void) | null = null;
 	private fnLaunchEpisode: ((episode: number) => void) | null = null;
 	private fnSetGameDifficulty: ((difficulty: number) => void) | null = null;
@@ -146,6 +178,7 @@ export class KeenWasmBridge {
 		canvas: HTMLCanvasElement,
 		onRuntimeError?: (source: 'WASM' | 'VFS', message: string) => void
 	): Promise<DetectedEpisodes> {
+		this.installEditableInputGuard();
 		if (onRuntimeError) {
 			this.onRuntimeError = onRuntimeError;
 		}
@@ -224,6 +257,9 @@ export class KeenWasmBridge {
 			'number',
 			'number'
 		]) as (seconds: number, seed: number) => void;
+		this.fnSetCountdownRemainingMs = mod.cwrap('set_countdown_remaining_ms', null, ['number']) as (
+			ms: number
+		) => void;
 		this.fnResetRaceToLobby = mod.cwrap('reset_race_to_lobby', null, []) as () => void;
 		this.fnLaunchEpisode = mod.cwrap('launch_vorticon_episode', null, ['number']) as (
 			episode: number
@@ -745,6 +781,10 @@ export class KeenWasmBridge {
 
 	freezeForCountdown(seconds: number, rngSeed: number) {
 		this.fnFreezeCountdown?.(seconds, rngSeed >>> 0);
+	}
+
+	setCountdownRemainingMs(ms: number) {
+		this.fnSetCountdownRemainingMs?.(Math.max(0, Math.ceil(ms)));
 	}
 
 	resetRaceToLobby() {

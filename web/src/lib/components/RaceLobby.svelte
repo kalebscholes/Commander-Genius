@@ -18,6 +18,7 @@
 	let { store, onRequestDropOut }: Props = $props();
 
 	let nameInput = $state('KEEN_RACER');
+	let isEditingName = $state(false);
 	let colorHex = $state('#55FFFF');
 	let alphaVal = $state(165);
 	let copied = $state(false);
@@ -25,7 +26,9 @@
 	const isRaceInProgress = $derived(store.status !== 'lobby');
 
 	$effect(() => {
-		nameInput = store.localName;
+		if (!isEditingName) {
+			nameInput = store.localName;
+		}
 		colorHex = rgbToHex(store.localColor);
 		alphaVal = store.localAlpha;
 	});
@@ -34,6 +37,7 @@
 		const rgb = nextColor ?? hexToRgb(colorHex);
 		colorHex = rgbToHex(rgb);
 		store.updateProfile(nameInput, rgb, alphaVal);
+		nameInput = store.localName;
 	}
 
 	async function copyInviteLink() {
@@ -100,7 +104,11 @@
 	</div>
 
 	<div class="dos-body lobby-stack">
-		{#if store.isPaused}
+		{#if store.isLateArrivalPending}
+			<div class="late-join-banner">
+				[ RACE IN PROGRESS — SET YOUR CALLSIGN &amp; COLOR, THEN CLICK JOIN TO ENTER AT 00:00.00 ]
+			</div>
+		{:else if store.isPaused}
 			<div class="paused-banner">
 				[ GAME PAUSED — CLOSE IN-GAME MENU / RESUME TO RETURN TO LIVE SCOREBOARD ]
 			</div>
@@ -118,10 +126,18 @@
 					class="dos-input"
 					type="text"
 					maxlength={14}
+					placeholder="ENTER CALLSIGN"
 					bind:value={nameInput}
-					onblur={() => applyProfile()}
+					onfocus={() => (isEditingName = true)}
+					onblur={() => {
+						isEditingName = false;
+						applyProfile();
+					}}
+					onchange={() => applyProfile()}
 					onkeydown={(e) => {
-						if (e.key === 'Enter') applyProfile();
+						if (e.key === 'Enter') {
+							e.currentTarget.blur();
+						}
 					}}
 				/>
 			</label>
@@ -130,8 +146,22 @@
 				<button
 					type="button"
 					class="dos-btn"
+					title="Apply custom callsign"
+					onclick={() => {
+						isEditingName = false;
+						applyProfile();
+					}}
+				>
+					[ SET ]
+				</button>
+				<button
+					type="button"
+					class="dos-btn"
 					title="Randomize callsign and ghost color"
-					onclick={() => store.randomizeProfile()}
+					onclick={() => {
+						isEditingName = false;
+						store.randomizeProfile();
+					}}
 				>
 					[ RND ]
 				</button>
@@ -284,6 +314,7 @@
 			</div>
 			{#each store.players as p (p.playerId)}
 				{@const hex = rgbToHex(p.color)}
+				{@const isJoiningLate = isRaceInProgress && !p.droppedOut && (p.runStartAt ?? null) === null}
 				<div class="roster-row">
 					<span class="badge-name">
 						<span style="color: {hex}">[■]</span>
@@ -298,17 +329,23 @@
 					<span
 						class={p.droppedOut
 							? 'ega-text-red'
-							: p.ready
-								? 'ega-text-green'
-								: 'ega-text-yellow'}
+							: isJoiningLate
+								? 'ega-text-cyan'
+								: isRaceInProgress || p.ready
+									? 'ega-text-green'
+									: 'ega-text-yellow'}
 					>
 						{p.droppedOut
 							? p.dnfReason === 'gameover'
 								? '[DNF - 0 LIVES]'
 								: '[DNF]'
-							: p.ready
-								? '[READY]'
-								: '[STAND-BY]'}
+							: isJoiningLate
+								? '[JOINING]'
+								: isRaceInProgress
+									? '[RACING]'
+									: p.ready
+										? '[READY]'
+										: '[STAND-BY]'}
 					</span>
 				</div>
 			{/each}
@@ -317,18 +354,29 @@
 		<!-- Action Footer -->
 		<div class="lobby-actions">
 			<div class="left-actions">
-				<button
-					type="button"
-					class="dos-btn"
-					class:dos-btn--active={Boolean(store.selfPlayer?.ready)}
-					disabled={!store.connected || isRaceInProgress}
-					title={store.lobbyHotkeys.readyTooltip}
-					onclick={() => store.toggleReady()}
-				>
-					{store.selfPlayer?.ready
-						? `[ ${store.lobbyHotkeys.readyLabel} - UNREADY ]`
-						: `[ ${store.lobbyHotkeys.readyLabel} - READY UP ]`}
-				</button>
+				{#if store.isLateArrivalPending}
+					<button
+						type="button"
+						class="dos-btn dos-btn--primary"
+						disabled={!store.hasEpisodeAssets}
+						onclick={() => store.joinActiveRace(3)}
+					>
+						[ JOIN RACE IN PROGRESS ]
+					</button>
+				{:else}
+					<button
+						type="button"
+						class="dos-btn"
+						class:dos-btn--active={Boolean(store.selfPlayer?.ready)}
+						disabled={!store.connected || isRaceInProgress}
+						title={store.lobbyHotkeys.readyTooltip}
+						onclick={() => store.toggleReady()}
+					>
+						{store.selfPlayer?.ready
+							? `[ ${store.lobbyHotkeys.readyLabel} - UNREADY ]`
+							: `[ ${store.lobbyHotkeys.readyLabel} - READY UP ]`}
+					</button>
+				{/if}
 
 				{#if store.canDropOut && onRequestDropOut}
 					<button type="button" class="dos-btn dos-btn--danger" onclick={onRequestDropOut}>
@@ -375,6 +423,16 @@
 		background-color: var(--ega-brown);
 		border: 2px solid var(--ega-yellow);
 		color: var(--ega-yellow);
+		font-size: 11px;
+		font-weight: 700;
+		text-align: center;
+	}
+
+	.late-join-banner {
+		padding: 6px 8px;
+		background-color: #002233;
+		border: 2px solid var(--ega-lcyan);
+		color: var(--ega-lcyan);
 		font-size: 11px;
 		font-weight: 700;
 		text-align: center;

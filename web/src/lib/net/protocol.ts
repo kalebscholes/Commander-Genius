@@ -47,6 +47,7 @@ export interface PlayerSnapshot {
 	lives: number;
 	levelSplits: Record<number, LevelSplit>;
 	finishedMs: number | null;
+	runStartAt?: number | null;
 	droppedOut?: boolean;
 	dnfReason?: DnfReason | null;
 }
@@ -90,6 +91,10 @@ export type ClientMessage =
 			startLevel?: number;
 	  }
 	| {
+			type: 'join_active_race';
+			countdownSeconds?: number;
+	  }
+	| {
 			type: 'reset_race';
 	  }
 	| {
@@ -119,6 +124,7 @@ export type ServerMessage =
 			raceMode: RaceMode;
 			startLevel: number;
 			status: RaceStatus;
+			serverNow?: number;
 			raceStartAt: number | null;
 			rngSeed: number | null;
 			players: PlayerSnapshot[];
@@ -169,6 +175,7 @@ export type ServerMessage =
 			startLevel: number;
 			serverNow: number;
 			raceStartAt: number;
+			isLateJoin?: boolean;
 	  }
 	| {
 			type: 'race_reset';

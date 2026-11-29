@@ -1,14 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { EPISODE_META } from '#lib/theme/ega';
+	import { EPISODE_META, generateRandomCallsign } from '#lib/theme/ega';
 	import type { VorticonEpisode } from '#lib/net/protocol';
+	import { CALLSIGN_STORAGE_KEY, sanitizeCallsign } from '#lib/net/raceStore.svelte';
 	import { assetVault } from '#lib/assets/assetVault.svelte';
 	import { saveStateVault } from '#lib/practice/saveStateVault.svelte';
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
 
+	let callsignInput = $state('');
 	let roomInput = $state('');
 	let selectedEpisode = $state<VorticonEpisode>(1);
 	let configOpen = $state(false);
@@ -16,9 +18,36 @@
 
 	const canCreateSelected = $derived(assetVault.assetsLoaded[selectedEpisode]);
 
+	function persistCallsign(raw: string) {
+		const cleaned = sanitizeCallsign(raw);
+		callsignInput = cleaned;
+		if (typeof window === 'undefined') return;
+		try {
+			if (cleaned) {
+				window.localStorage.setItem(CALLSIGN_STORAGE_KEY, cleaned);
+			} else {
+				window.localStorage.removeItem(CALLSIGN_STORAGE_KEY);
+			}
+		} catch {
+			// Ignore storage quota / privacy mode errors
+		}
+	}
+
+	function rollRandomCallsign() {
+		persistCallsign(generateRandomCallsign());
+	}
+
 	onMount(() => {
 		void assetVault.init();
 		void saveStateVault.init();
+		try {
+			const stored = window.localStorage.getItem(CALLSIGN_STORAGE_KEY);
+			if (stored) {
+				callsignInput = sanitizeCallsign(stored);
+			}
+		} catch {
+			// Ignore storage errors
+		}
 	});
 
 	$effect(() => {
@@ -144,6 +173,29 @@
 					</button>
 				</div>
 			{/if}
+
+			<div class="callsign-bar">
+				<label class="callsign-field">
+					<span class="ega-text-yellow">RACER CALLSIGN:</span>
+					<input
+						class="dos-input callsign-input"
+						type="text"
+						maxlength={14}
+						placeholder="RANDOM IF BLANK"
+						bind:value={callsignInput}
+						oninput={(e) => persistCallsign((e.currentTarget as HTMLInputElement).value)}
+						onblur={() => persistCallsign(callsignInput)}
+					/>
+				</label>
+				<button
+					type="button"
+					class="dos-btn summary-btn"
+					title="Generate random callsign"
+					onclick={rollRandomCallsign}
+				>
+					[ RND ]
+				</button>
+			</div>
 
 			<div class="split-grid">
 				<!-- Create Room -->
@@ -352,6 +404,36 @@
 	.summary-btn {
 		padding: 2px 8px;
 		font-size: 11px;
+	}
+
+	.callsign-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		padding: 8px 12px;
+		background-color: var(--ega-black);
+		border: 2px solid var(--ega-lcyan);
+	}
+
+	.callsign-field {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		flex: 1;
+		min-width: 220px;
+		font-size: 12px;
+		font-weight: 700;
+	}
+
+	.callsign-input {
+		flex: 1;
+		min-width: 150px;
+		max-width: 240px;
+		padding: 3px 8px;
+		font-size: 13px;
 	}
 
 	.split-grid {

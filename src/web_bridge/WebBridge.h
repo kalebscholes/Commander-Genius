@@ -105,6 +105,7 @@ CG_WEB_EXPORT void clear_all_remote_ghosts();
 CG_WEB_EXPORT void start_race_countdown(int seconds, uint32_t rng_seed);
 CG_WEB_EXPORT void start_race_at_level(int seconds, uint32_t rng_seed, int start_level);
 CG_WEB_EXPORT void freeze_for_countdown(int seconds, uint32_t rng_seed);
+CG_WEB_EXPORT void set_countdown_remaining_ms(int ms);
 CG_WEB_EXPORT void reset_race_to_lobby();
 CG_WEB_EXPORT void launch_vorticon_episode(int episode);
 CG_WEB_EXPORT void set_game_difficulty(int difficulty);

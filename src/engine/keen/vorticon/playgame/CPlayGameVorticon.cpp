@@ -338,7 +338,7 @@ void CPlayGameVorticon::_ponder(const float deltaT)
     vkc->mMenuButton.invisible = false;
 #endif
 
-    const float deltaMs = deltaT * 1000.0f;
+    const float deltaMs = deltaT; // GsTimer::LogicLatency() is already in milliseconds
     WebBridge::tickCountdown(deltaMs);
     WebBridge::stepGhosts(deltaMs);
 
@@ -401,16 +401,16 @@ void CPlayGameVorticon::_ponder(const float deltaT)
                       }
                   }
                 }
-            }
 
-            for(auto &player : m_Player)
-            {
-                // Process Player Events
-                player.processEvents();
-                if(player.level_done == LEVEL_DONE_WALK)
+                for(auto &player : m_Player)
                 {
-                    mCurMusicTrack = "-1";
-                    gMusicPlayer.stop();
+                    // Process Player Events
+                    player.processEvents();
+                    if(player.level_done == LEVEL_DONE_WALK)
+                    {
+                        mCurMusicTrack = "-1";
+                        gMusicPlayer.stop();
+                    }
                 }
             }
 

@@ -231,13 +231,19 @@
 						{@const isDnf = Boolean(p.droppedOut)}
 						{@const isGameOverDnf = isDnf && p.dnfReason === 'gameover'}
 						{@const isForfeitDnf = isDnf && !isGameOverDnf}
+						{@const isWaitingToJoin =
+							!isDnf && store.status !== 'lobby' && (p.runStartAt ?? null) === null}
 						{@const isExpanded = Boolean(expandedIds[p.playerId])}
 						{@const celebration = celebrations[p.playerId]}
 						{@const accumMs = store.getAccumulatedTimeMs(p)}
 						{@const totalScore = store.getAccumulatedScore(p)}
 						{@const stageCount = store.getCompletedStageCount(p)}
 						{@const inActiveUnfinishedStage =
-							!isDnf && p.levelId >= 1 && !p.levelSplits[p.levelId] && store.status === 'racing'}
+							!isDnf &&
+							!isWaitingToJoin &&
+							p.levelId >= 1 &&
+							!p.levelSplits[p.levelId] &&
+							store.status === 'racing'}
 						<tr
 							class="sb-row"
 							class:sb-self={isSelf}
@@ -289,6 +295,8 @@
 									<span class="ega-text-red">OUT OF LIVES</span>
 								{:else if isForfeitDnf}
 									<span class="ega-text-red">DROPPED</span>
+								{:else if isWaitingToJoin}
+									<span class="ega-text-cyan">WAITING</span>
 								{:else if accumMs !== null}
 									<span class={p.finishedMs !== null ? 'ega-text-green' : 'ega-text-yellow'}>
 										{formatRaceClock(accumMs)}

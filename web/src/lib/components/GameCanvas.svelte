@@ -48,7 +48,7 @@
 
 	$effect(() => {
 		if (!canvasEl) return;
-		if (store.isRaceLockedOut) {
+		if (store.isRaceLockedOut || store.isLateArrivalPending) {
 			canvasEl.blur();
 			return;
 		}
@@ -78,7 +78,7 @@
 	});
 
 	function focusCanvas() {
-		if (store.isRaceLockedOut) return;
+		if (store.isRaceLockedOut || store.isLateArrivalPending) return;
 		canvasEl?.focus();
 	}
 
@@ -329,6 +329,31 @@
 							{:else}
 								<p class="ega-text-cyan">LOADING KEEN{store.episode}.EXE...</p>
 							{/if}
+						</div>
+					</div>
+				</div>
+			{:else if store.isLateArrivalPending}
+				<div class="canvas-overlay">
+					<div class="dos-window dos-window--dark overlay-card">
+						<div class="dos-titlebar">RACE IN PROGRESS</div>
+						<div class="dos-body overlay-body">
+							<p class="ega-text-cyan">
+								A COMPETITIVE RACE IS CURRENTLY UNDERWAY. SET YOUR CALLSIGN/COLOR ON THE RIGHT,
+								THEN ENTER AT 00:00.00.
+							</p>
+							<div class="overlay-btn-row">
+								<button
+									type="button"
+									class="dos-btn dos-btn--primary"
+									disabled={!store.hasEpisodeAssets}
+									onclick={(e) => {
+										e.stopPropagation();
+										store.joinActiveRace(3);
+									}}
+								>
+									[ JOIN RACE IN PROGRESS ]
+								</button>
+							</div>
 						</div>
 					</div>
 				</div>

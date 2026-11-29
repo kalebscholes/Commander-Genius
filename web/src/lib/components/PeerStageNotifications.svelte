@@ -21,6 +21,7 @@
 				class="notif-card"
 				class:notif-card--episode={item.kind === 'episode'}
 				class:notif-card--dropout={item.kind === 'dropout' || item.kind === 'gameover' || item.kind === 'left'}
+				class:notif-card--joined={item.kind === 'joined'}
 				class:notif-card--exiting={item.exiting}
 				style="--peer-color: {item.colorHex};"
 			>
@@ -53,6 +54,8 @@
 							<span class="action-tag action-tag--drop">DROPPED OUT (DNF)</span>
 						{:else if item.kind === 'left'}
 							<span class="action-tag action-tag--drop">LEFT THE RACE</span>
+						{:else if item.kind === 'joined'}
+							<span class="action-tag action-tag--joined">JOINED THE RACE</span>
 						{:else}
 							<span class="action-tag">
 								CLEARED {formatLevelName(store.episode, item.levelId)}
@@ -123,6 +126,11 @@
 		background-color: rgba(28, 4, 4, 0.96);
 	}
 
+	.notif-card--joined {
+		border-color: var(--ega-lcyan);
+		background-color: rgba(0, 22, 28, 0.96);
+	}
+
 	.notif-card--exiting {
 		animation: none;
 		opacity: 0;
@@ -169,6 +177,10 @@
 
 	.action-tag--drop {
 		color: var(--ega-lred);
+	}
+
+	.action-tag--joined {
+		color: var(--ega-lcyan);
 	}
 
 	.notif-meta {

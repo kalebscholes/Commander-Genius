@@ -169,11 +169,6 @@
 		<div class="dos-titlebar">
 			<span>C:\KEEN\RACE&gt; ROOM: {roomId} <span class="dos-cursor"></span></span>
 			<div class="topbar-actions">
-				{#if store.canDropOut}
-					<button type="button" class="dos-btn dos-btn--danger config-btn" onclick={openDropOutModal}>
-						[ DROP OUT ]
-					</button>
-				{/if}
 				<button type="button" class="dos-btn config-btn" onclick={() => (highScoresOpen = true)}>
 					[ HIGH SCORES ]
 				</button>
