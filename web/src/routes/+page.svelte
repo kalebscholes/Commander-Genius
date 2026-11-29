@@ -78,7 +78,19 @@
 
 	function joinRoom(e: Event) {
 		e.preventDefault();
-		const cleaned = roomInput.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+		const raw = roomInput.trim();
+		if (!raw) return;
+
+		// Support pasting a full invite URL (e.g. https://.../race/abc123?ep=2) case-insensitively
+		const urlMatch = raw.match(/\/race\/([A-Za-z0-9_-]{1,32})(\?[^\s]*)?/i);
+		if (urlMatch) {
+			const code = urlMatch[1].toUpperCase();
+			const query = urlMatch[2] ?? '';
+			void goto(`/race/${code}${query}`);
+			return;
+		}
+
+		const cleaned = raw.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
 		if (!cleaned) return;
 		void goto(`/race/${cleaned}`);
 	}
@@ -301,8 +313,8 @@
 							<input
 								class="dos-input"
 								type="text"
-								placeholder="E.G. MARS89"
-								maxlength={20}
+								placeholder="CODE OR INVITE LINK"
+								maxlength={256}
 								bind:value={roomInput}
 							/>
 						</label>

@@ -596,9 +596,10 @@ export class RaceStore {
 	}
 
 	connect(roomId: string, initialEpisode?: VorticonEpisode) {
+		const normalizedRoomId = roomId.trim().toUpperCase() || 'KEEN01';
 		this.disconnect();
 		this.practiceMode = false;
-		this.roomId = roomId;
+		this.roomId = normalizedRoomId;
 		this.connectionError = null;
 		if (initialEpisode) {
 			this.episode = initialEpisode;

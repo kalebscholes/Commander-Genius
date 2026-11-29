@@ -2,9 +2,9 @@ import type { Handle } from '@sveltejs/kit/hooks';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
-	const { pathname } = event.url;
+	const lowerPath = event.url.pathname.toLowerCase();
 
-	if (pathname === '/race' || pathname.startsWith('/race/')) {
+	if (lowerPath === '/race' || lowerPath.startsWith('/race/')) {
 		response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
 	}
 
