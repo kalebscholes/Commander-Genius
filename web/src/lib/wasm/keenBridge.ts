@@ -160,6 +160,7 @@ export class KeenWasmBridge {
 		null;
 	private fnFreezeCountdown: ((seconds: number, seed: number) => void) | null = null;
 	private fnSetCountdownRemainingMs: ((ms: number) => void) | null = null;
+	private fnSetExternalPause: ((paused: number) => void) | null = null;
 	private fnResetRaceToLobby: (() => void) | null = null;
 	private fnLaunchEpisode: ((episode: number) => void) | null = null;
 	private fnSetGameDifficulty: ((difficulty: number) => void) | null = null;
@@ -272,6 +273,9 @@ export class KeenWasmBridge {
 		]) as (seconds: number, seed: number) => void;
 		this.fnSetCountdownRemainingMs = mod.cwrap('set_countdown_remaining_ms', null, ['number']) as (
 			ms: number
+		) => void;
+		this.fnSetExternalPause = mod.cwrap('set_external_pause', null, ['number']) as (
+			paused: number
 		) => void;
 		this.fnResetRaceToLobby = mod.cwrap('reset_race_to_lobby', null, []) as () => void;
 		this.fnLaunchEpisode = mod.cwrap('launch_vorticon_episode', null, ['number']) as (
@@ -813,6 +817,10 @@ export class KeenWasmBridge {
 
 	setCountdownRemainingMs(ms: number) {
 		this.fnSetCountdownRemainingMs?.(Math.max(0, Math.ceil(ms)));
+	}
+
+	setExternalPause(paused: boolean) {
+		this.fnSetExternalPause?.(paused ? 1 : 0);
 	}
 
 	resetRaceToLobby() {

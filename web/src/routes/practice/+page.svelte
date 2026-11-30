@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { RaceStore } from '#lib/net/raceStore.svelte';
 	import type { VorticonEpisode } from '#lib/net/protocol';
@@ -7,6 +8,7 @@
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
 	import AchievementsModal from '#lib/components/AchievementsModal.svelte';
+	import LeavePracticeModal from '#lib/components/LeavePracticeModal.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
 	import OverworldMap from '#lib/components/OverworldMap.svelte';
 	import PracticeControls from '#lib/components/PracticeControls.svelte';
@@ -18,10 +20,96 @@
 	import { getAchievementDef } from '#lib/achievements/catalog';
 	import { pwaStore } from '#lib/pwa/pwaStore.svelte';
 
+	type PendingNavTarget =
+		| { kind: 'internal'; path: string }
+		| { kind: 'external'; href: string }
+		| { kind: 'back' }
+		| null;
+
 	const store = new RaceStore();
 	let configOpen = $state(false);
 	let highScoresOpen = $state(false);
 	let achievementsOpen = $state(false);
+	let leaveModalOpen = $state(false);
+	let allowLeaveNavigation = $state(false);
+	let pendingNavTarget = $state<PendingNavTarget>(null);
+
+	function openLeaveModal(target: PendingNavTarget = null) {
+		if (!store.isActiveGame) return;
+		pendingNavTarget = target;
+		store.setExternalPause(true);
+		leaveModalOpen = true;
+	}
+
+	function cancelLeave() {
+		leaveModalOpen = false;
+		pendingNavTarget = null;
+		store.setExternalPause(false);
+		store.focusGameCanvas();
+	}
+
+	function finishLeaving() {
+		const target = pendingNavTarget;
+		leaveModalOpen = false;
+		pendingNavTarget = null;
+		allowLeaveNavigation = true;
+		store.setExternalPause(false);
+		store.disconnect();
+		if (target?.kind === 'external') {
+			window.location.assign(target.href);
+			return;
+		}
+		if (target?.kind === 'back') {
+			window.history.back();
+			return;
+		}
+		void goto(target?.kind === 'internal' ? target.path : '/');
+	}
+
+	async function confirmQuickSaveAndLeave() {
+		const ok = await store.quickSave();
+		if (!ok) return;
+		finishLeaving();
+	}
+
+	function confirmLeaveWithoutSaving() {
+		finishLeaving();
+	}
+
+	function handleExitClick(e: MouseEvent) {
+		if (store.isActiveGame) {
+			e.preventDefault();
+			openLeaveModal({ kind: 'internal', path: '/' });
+		}
+	}
+
+	$effect(() => {
+		if (leaveModalOpen && !store.isActiveGame && !store.saveBusy) {
+			leaveModalOpen = false;
+			pendingNavTarget = null;
+			store.setExternalPause(false);
+		}
+	});
+
+	beforeNavigate((nav) => {
+		if (store.isActiveGame && !allowLeaveNavigation) {
+			nav.cancel();
+			let target: PendingNavTarget = null;
+			if (nav.type === 'popstate') {
+				target = { kind: 'back' };
+			} else if (nav.to?.url) {
+				if (nav.to.url.origin === window.location.origin) {
+					target = {
+						kind: 'internal',
+						path: `${nav.to.url.pathname}${nav.to.url.search}${nav.to.url.hash}`
+					};
+				} else {
+					target = { kind: 'external', href: nav.to.url.href };
+				}
+			}
+			openLeaveModal(target);
+		}
+	});
 
 	onMount(() => {
 		const epParam = Number(page.url.searchParams.get('ep'));
@@ -36,12 +124,21 @@
 			const reason = ev.reason instanceof Error ? ev.reason.message : String(ev.reason);
 			store.pushError('SYS', 'ERR_PROMISE', reason);
 		};
+		const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+			if (store.isActiveGame && !allowLeaveNavigation) {
+				openLeaveModal(null);
+				ev.preventDefault();
+				ev.returnValue = '';
+			}
+		};
 
 		window.addEventListener('error', onWinError);
 		window.addEventListener('unhandledrejection', onRejection);
+		window.addEventListener('beforeunload', onBeforeUnload);
 		return () => {
 			window.removeEventListener('error', onWinError);
 			window.removeEventListener('unhandledrejection', onRejection);
+			window.removeEventListener('beforeunload', onBeforeUnload);
 		};
 	});
 
@@ -64,6 +161,14 @@
 />
 
 <AchievementsModal open={achievementsOpen} onClose={() => (achievementsOpen = false)} {store} />
+
+<LeavePracticeModal
+	open={leaveModalOpen}
+	{store}
+	onCancel={cancelLeave}
+	onQuickSaveAndLeave={() => void confirmQuickSaveAndLeave()}
+	onLeaveWithoutSaving={confirmLeaveWithoutSaving}
+/>
 
 <PeerStageNotifications {store} />
 
@@ -95,7 +200,7 @@
 				<button type="button" class="dos-btn dos-btn--sm" onclick={() => (configOpen = true)}>
 					[ SETTINGS ]
 				</button>
-				<a href="/" class="exit-link">[ HOME ]</a>
+				<a href="/" class="exit-link" onclick={handleExitClick}>[ HOME ]</a>
 			</div>
 		</div>
 	</header>

@@ -79,6 +79,11 @@
 						<span>
 							TIME:
 							<strong class="ega-text-yellow">{formatRaceClock(store.elapsedRaceMs)}</strong>
+							{#if store.status === 'countdown'}
+								<span class="ega-text-cyan"> [COUNTDOWN]</span>
+							{:else if store.isPaused}
+								<span class="ega-text-cyan"> [CLOCK PAUSED]</span>
+							{/if}
 						</span>
 						<span>
 							STAGES:

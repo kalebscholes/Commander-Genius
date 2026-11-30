@@ -27,8 +27,15 @@
 	let configOpen = $state(false);
 	let highScoresOpen = $state(false);
 	let achievementsOpen = $state(false);
+	type PendingNavTarget =
+		| { kind: 'internal'; path: string }
+		| { kind: 'external'; href: string }
+		| { kind: 'back' }
+		| null;
+
 	let dropOutModalOpen = $state(false);
 	let allowLeaveNavigation = $state(false);
+	let pendingNavTarget = $state<PendingNavTarget>(null);
 
 	const roomId = $derived((page.params.roomId ?? data.roomId ?? 'KEEN01').toUpperCase());
 
@@ -56,39 +63,77 @@
 		};
 	});
 
-	function openDropOutModal() {
-		if (!store.canDropOut) return;
+	function openDropOutModal(target: PendingNavTarget = null) {
+		if (!store.isActiveGame) return;
+		pendingNavTarget = target;
+		store.setExternalPause(true);
 		dropOutModalOpen = true;
 	}
 
 	function cancelDropOut() {
 		dropOutModalOpen = false;
+		pendingNavTarget = null;
+		store.setExternalPause(false);
 		store.focusGameCanvas();
 	}
 
 	function confirmForfeit() {
 		dropOutModalOpen = false;
+		pendingNavTarget = null;
+		store.setExternalPause(false);
 		store.forfeitRace();
 	}
 
 	function confirmLeaveRoom() {
+		const target = pendingNavTarget;
 		dropOutModalOpen = false;
+		pendingNavTarget = null;
 		allowLeaveNavigation = true;
+		store.setExternalPause(false);
 		store.disconnect();
-		void goto('/');
+		if (target?.kind === 'external') {
+			window.location.assign(target.href);
+			return;
+		}
+		if (target?.kind === 'back') {
+			window.history.back();
+			return;
+		}
+		void goto(target?.kind === 'internal' ? target.path : '/');
 	}
 
 	function handleExitClick(e: MouseEvent) {
-		if (store.canDropOut) {
+		if (store.isActiveGame) {
 			e.preventDefault();
-			dropOutModalOpen = true;
+			openDropOutModal({ kind: 'internal', path: '/' });
 		}
 	}
 
+	$effect(() => {
+		if (dropOutModalOpen && !store.isActiveGame) {
+			dropOutModalOpen = false;
+			pendingNavTarget = null;
+			store.setExternalPause(false);
+		}
+	});
+
 	beforeNavigate((nav) => {
-		if (store.canDropOut && !allowLeaveNavigation) {
+		if (store.isActiveGame && !allowLeaveNavigation) {
 			nav.cancel();
-			dropOutModalOpen = true;
+			let target: PendingNavTarget = null;
+			if (nav.type === 'popstate') {
+				target = { kind: 'back' };
+			} else if (nav.to?.url) {
+				if (nav.to.url.origin === window.location.origin) {
+					target = {
+						kind: 'internal',
+						path: `${nav.to.url.pathname}${nav.to.url.search}${nav.to.url.hash}`
+					};
+				} else {
+					target = { kind: 'external', href: nav.to.url.href };
+				}
+			}
+			openDropOutModal(target);
 		}
 	});
 
@@ -106,7 +151,8 @@
 			store.pushError('SYS', 'ERR_PROMISE', reason);
 		};
 		const onBeforeUnload = (ev: BeforeUnloadEvent) => {
-			if (store.canDropOut && !allowLeaveNavigation) {
+			if (store.isActiveGame && !allowLeaveNavigation) {
+				openDropOutModal(null);
 				ev.preventDefault();
 				ev.returnValue = '';
 			}

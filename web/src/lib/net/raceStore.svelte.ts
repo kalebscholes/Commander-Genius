@@ -135,6 +135,7 @@ export class RaceStore {
 	nowMs = $state(Date.now());
 	pausedAccumMs = $state(0);
 	pauseStartedAtMs = $state<number | null>(null);
+	externalPause = $state(false);
 
 	players = $state<PlayerSnapshot[]>([]);
 	localName = $state(generateRandomCallsign());
@@ -235,7 +236,10 @@ export class RaceStore {
 	);
 	readonly hasEpisodeAssets = $derived(this.assetsLoaded[this.episode]);
 	readonly inGameplay = $derived(Boolean(this.localTelemetry?.inGameplay));
-	readonly isPaused = $derived(
+	readonly isActiveGame = $derived(
+		this.practiceMode ? this.engineStarted && this.inGameplay : this.canDropOut
+	);
+	readonly isMenuPaused = $derived(
 		!this.selfDroppedOut &&
 			!this.isLateArrivalPending &&
 			this.engineStarted &&
@@ -243,10 +247,18 @@ export class RaceStore {
 			Boolean(this.localTelemetry?.isPaused) &&
 			(!this.connected || this.status !== 'lobby')
 	);
+	readonly isPaused = $derived(
+		!this.selfDroppedOut &&
+			!this.isLateArrivalPending &&
+			this.engineStarted &&
+			(this.inGameplay || this.status === 'countdown' || this.status === 'racing') &&
+			(Boolean(this.localTelemetry?.isPaused) || this.externalPause) &&
+			(!this.connected || this.status !== 'lobby')
+	);
 	readonly isActivelyPlaying = $derived(
 		!this.isLateArrivalPending &&
 			this.engineStarted &&
-			!this.isPaused &&
+			!this.isMenuPaused &&
 			(!this.connected || this.status !== 'lobby') &&
 			(this.inGameplay || this.status === 'countdown' || this.status === 'racing')
 	);
@@ -758,8 +770,14 @@ export class RaceStore {
 
 	disconnect() {
 		this.dismissStageSummary();
+		this.externalPause = false;
+		if (this.wasmReady) {
+			this.bridge.setExternalPause(false);
+		}
 		this.trackedStageLevelId = -1;
 		this.trackedStageEnteredAtMs = null;
+		this.trackedStagePausedAccumMs = 0;
+		this.trackedStagePauseStartedAtMs = null;
 		this.resetAchievementTrackers({ resetSession: true, resetSequence: true });
 		if (this.telemetryTimer) {
 			clearInterval(this.telemetryTimer);
@@ -1297,6 +1315,8 @@ export class RaceStore {
 
 	private trackedStageLevelId = -1;
 	private trackedStageEnteredAtMs: number | null = null;
+	private trackedStagePausedAccumMs = 0;
+	private trackedStagePauseStartedAtMs: number | null = null;
 
 	dismissPodium() {
 		this.podiumDismissed = true;
@@ -1563,6 +1583,8 @@ export class RaceStore {
 
 	forfeitRace() {
 		if (!this.canDropOut) return;
+		this.externalPause = false;
+		this.bridge.setExternalPause(false);
 		this.send({ type: 'drop_out' });
 		this.isFullscreen = false;
 		this.lastCanvas?.blur();
@@ -1602,9 +1624,74 @@ export class RaceStore {
 		this.syncCompetitiveMenuLock();
 	}
 
+	setExternalPause(paused: boolean) {
+		if (this.externalPause === paused) return;
+		this.externalPause = paused;
+		if (this.wasmReady) {
+			this.bridge.setExternalPause(paused);
+		}
+		this.syncPauseClockNow();
+		this.sendTelemetryNow();
+	}
+
+	private isEffectivePaused(snap = this.localTelemetry): boolean {
+		return Boolean((snap?.inGameplay && snap.isPaused) || this.externalPause);
+	}
+
+	private syncPauseClockNow(now = Date.now(), snap = this.localTelemetry) {
+		const effectivePaused = this.isEffectivePaused(snap);
+		if (this.status === 'racing') {
+			if (effectivePaused && this.pauseStartedAtMs === null) {
+				this.pauseStartedAtMs = now;
+			} else if (!effectivePaused && this.pauseStartedAtMs !== null) {
+				this.pausedAccumMs += Math.max(0, now - this.pauseStartedAtMs);
+				this.pauseStartedAtMs = null;
+			}
+		}
+		if (this.trackedStageEnteredAtMs !== null) {
+			if (effectivePaused && this.trackedStagePauseStartedAtMs === null) {
+				this.trackedStagePauseStartedAtMs = now;
+			} else if (!effectivePaused && this.trackedStagePauseStartedAtMs !== null) {
+				this.trackedStagePausedAccumMs += Math.max(0, now - this.trackedStagePauseStartedAtMs);
+				this.trackedStagePauseStartedAtMs = null;
+			}
+		}
+	}
+
+	private sendTelemetryNow(snap = this.localTelemetry) {
+		if (
+			snap &&
+			snap.inGameplay &&
+			this.connected &&
+			this.status !== 'lobby' &&
+			!this.selfDroppedOut &&
+			!this.isLateArrivalPending
+		) {
+			this.send({
+				type: 'telemetry',
+				levelId: snap.levelId,
+				x: snap.x,
+				y: snap.y,
+				spriteFrame: snap.spriteFrame,
+				direction: snap.direction,
+				completedMask: snap.completedMask,
+				itemsMask: snap.itemsMask,
+				score: snap.score,
+				lives: snap.lives,
+				paused: Boolean(snap.isPaused || this.externalPause)
+			});
+		}
+	}
+
 	private resetPauseClock() {
+		this.externalPause = false;
+		if (this.wasmReady) {
+			this.bridge.setExternalPause(false);
+		}
 		this.pausedAccumMs = 0;
 		this.pauseStartedAtMs = null;
+		this.trackedStagePausedAccumMs = 0;
+		this.trackedStagePauseStartedAtMs = null;
 	}
 
 	private syncCompetitiveMenuLock() {
@@ -2219,15 +2306,7 @@ export class RaceStore {
 			if (!snap) return;
 			this.localTelemetry = snap;
 
-			if (this.status === 'racing') {
-				const menuPaused = snap.inGameplay && snap.isPaused;
-				if (menuPaused && this.pauseStartedAtMs === null) {
-					this.pauseStartedAtMs = Date.now();
-				} else if (!menuPaused && this.pauseStartedAtMs !== null) {
-					this.pausedAccumMs += Math.max(0, Date.now() - this.pauseStartedAtMs);
-					this.pauseStartedAtMs = null;
-				}
-			}
+			this.syncPauseClockNow(Date.now(), snap);
 
 			if (snap.levelStartSeq !== this.lastLevelStartSeq) {
 				this.lastLevelStartSeq = snap.levelStartSeq;
@@ -2254,8 +2333,11 @@ export class RaceStore {
 
 			if (snap.inGameplay && snap.levelId > 0) {
 				if (this.trackedStageLevelId !== snap.levelId) {
+					const now = Date.now();
 					this.trackedStageLevelId = snap.levelId;
-					this.trackedStageEnteredAtMs = Date.now();
+					this.trackedStageEnteredAtMs = now;
+					this.trackedStagePausedAccumMs = 0;
+					this.trackedStagePauseStartedAtMs = this.isEffectivePaused(snap) ? now : null;
 					if (snap.levelCompleteSeq === this.lastLevelCompleteSeq && this.activeStageSummary !== null) {
 						this.activeStageSummary = null;
 					}
@@ -2264,6 +2346,8 @@ export class RaceStore {
 				if (snap.levelCompleteSeq === this.lastLevelCompleteSeq) {
 					this.trackedStageLevelId = -1;
 					this.trackedStageEnteredAtMs = null;
+					this.trackedStagePausedAccumMs = 0;
+					this.trackedStagePauseStartedAtMs = null;
 				}
 			}
 
@@ -2287,9 +2371,20 @@ export class RaceStore {
 				if (snap.lastLevelCompletedId > 0) {
 					const completedLvl = snap.lastLevelCompletedId;
 					const existingSplit = this.selfPlayer?.levelSplits[completedLvl]?.durationMs ?? null;
+					const now = Date.now();
+					const activeStagePauseMs =
+						this.trackedStagePauseStartedAtMs !== null
+							? Math.max(0, now - this.trackedStagePauseStartedAtMs)
+							: 0;
 					const localElapsed =
 						this.trackedStageLevelId === completedLvl && this.trackedStageEnteredAtMs !== null
-							? Math.max(0, Date.now() - this.trackedStageEnteredAtMs)
+							? Math.max(
+									0,
+									now -
+										this.trackedStageEnteredAtMs -
+										this.trackedStagePausedAccumMs -
+										activeStagePauseMs
+								)
 							: null;
 
 					const summary = {
@@ -2308,6 +2403,8 @@ export class RaceStore {
 					console.debug('[CG-STAGE-SUMMARY]', summary);
 					this.trackedStageLevelId = -1;
 					this.trackedStageEnteredAtMs = null;
+					this.trackedStagePausedAccumMs = 0;
+					this.trackedStagePauseStartedAtMs = null;
 
 					// Evaluate client-side Stage Feats & Gameplay Milestones
 					if (canEarnMedals) {
@@ -2458,27 +2555,7 @@ export class RaceStore {
 				}
 			}
 
-			if (
-				snap.inGameplay &&
-				this.connected &&
-				this.status !== 'lobby' &&
-				!this.selfDroppedOut &&
-				!this.isLateArrivalPending
-			) {
-				this.send({
-					type: 'telemetry',
-					levelId: snap.levelId,
-					x: snap.x,
-					y: snap.y,
-					spriteFrame: snap.spriteFrame,
-					direction: snap.direction,
-					completedMask: snap.completedMask,
-					itemsMask: snap.itemsMask,
-					score: snap.score,
-					lives: snap.lives,
-					paused: snap.isPaused
-				});
-			}
+			this.sendTelemetryNow(snap);
 		}, 40);
 
 		const tickClock = () => {

@@ -165,7 +165,9 @@
 				{#if store.selfFinished}
 					<div class="finish-tag">[ RUN COMPLETE — CLOCK LOCKED ]</div>
 				{:else if store.isPaused}
-					<div class="paused-tag">[ TIMER PAUSED — MENU OPEN ]</div>
+					<div class="paused-tag">
+						{store.externalPause ? '[ TIMER PAUSED — LEAVE WARNING ]' : '[ TIMER PAUSED — MENU OPEN ]'}
+					</div>
 				{:else}
 					<div class="seed-badge">
 						{store.status === 'lobby'

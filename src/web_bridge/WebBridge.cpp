@@ -61,6 +61,7 @@ namespace
     int g_level_points_collected = 0;
     int g_level_items_collected = 0;
     int g_level_shots_fired = 0;
+    bool g_external_pause = false;
 
     struct ControlsCallbackRegistrar
     {
@@ -360,6 +361,7 @@ CG_WEB_EXPORT void clear_all_remote_ghosts()
 CG_WEB_EXPORT void start_race_at_level(int seconds, uint32_t rng_seed, int start_level)
 {
     std::srand(rng_seed);
+    g_external_pause = false;
     g_telemetry.countdown_ms_remaining = std::max(0, seconds) * 1000;
     g_pending_rng_seed = rng_seed;
     g_pending_start_level = std::clamp(start_level, 0, 16);
@@ -374,6 +376,7 @@ CG_WEB_EXPORT void start_race_countdown(int seconds, uint32_t rng_seed)
 CG_WEB_EXPORT void freeze_for_countdown(int seconds, uint32_t rng_seed)
 {
     std::srand(rng_seed);
+    g_external_pause = false;
     g_telemetry.countdown_ms_remaining = std::max(0, seconds) * 1000;
 }
 
@@ -382,11 +385,17 @@ CG_WEB_EXPORT void set_countdown_remaining_ms(int ms)
     g_telemetry.countdown_ms_remaining = std::max(0, ms);
 }
 
+CG_WEB_EXPORT void set_external_pause(int paused)
+{
+    g_external_pause = (paused != 0);
+}
+
 CG_WEB_EXPORT void reset_race_to_lobby()
 {
     g_pending_race_start = false;
     g_pending_race_reset = true;
     g_ghosts.clear();
+    g_external_pause = false;
     g_telemetry.countdown_ms_remaining = 0;
     WebBridge::clearGameplayState();
 }
@@ -395,6 +404,7 @@ CG_WEB_EXPORT void launch_vorticon_episode(int episode)
 {
     if (episode >= 1 && episode <= 3)
     {
+        g_external_pause = false;
         g_pending_episode = episode;
         g_pending_episode_launch = true;
     }
@@ -532,6 +542,7 @@ void publishLocalState(int episode,
 
 void clearGameplayState()
 {
+    g_external_pause = false;
     g_telemetry.level_id = -1;
     g_telemetry.completed_levels_mask = 0u;
     g_telemetry.items_mask = 0u;
@@ -725,7 +736,7 @@ void tickCountdown(float delta_ms)
 
 bool isMovementFrozen()
 {
-    return g_telemetry.countdown_ms_remaining > 0;
+    return g_telemetry.countdown_ms_remaining > 0 || g_external_pause;
 }
 
 void stepGhosts(float delta_ms)
