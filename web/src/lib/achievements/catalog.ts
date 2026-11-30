@@ -106,7 +106,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'trigger_shy',
 		name: 'Trigger Shy',
-		description: 'Clear any stage with 0 raygun shots fired',
+		description: 'Clear 3 stages in a row with 0 raygun shots fired',
 		tier: 'gold',
 		category: 'stage',
 		accentHex: '#55FFFF'

@@ -494,6 +494,7 @@ export class RaceStore {
 	>();
 	private clearedStageSequence: number[] = [];
 	private sessionStageClearsCount = 0;
+	private noShotStageStreak = 0;
 	private prevTeleInGameplay = false;
 	private prevTeleLives = 3;
 	private prevTeleItemsMask = 0;
@@ -511,6 +512,7 @@ export class RaceStore {
 		if (opts.resetSequence) {
 			this.clearedStageSequence = [];
 			this.sessionStageClearsCount = 0;
+			this.noShotStageStreak = 0;
 		}
 		if (opts.resetSession) {
 			achievementsStore.resetSession();
@@ -2283,7 +2285,13 @@ export class RaceStore {
 
 					if (canEarnStageMedals) {
 						if (summary.shotsFired === 0) {
-							this.triggerLocalAchievement('trigger_shy');
+							this.noShotStageStreak += 1;
+							if (this.noShotStageStreak >= 3) {
+								this.triggerLocalAchievement('trigger_shy');
+								this.noShotStageStreak = 0;
+							}
+						} else {
+							this.noShotStageStreak = 0;
 						}
 						if (summary.totalEnemies > 0 && summary.enemiesKilled === 0) {
 							this.triggerLocalAchievement('yorp_whisperer');
