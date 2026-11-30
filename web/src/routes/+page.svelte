@@ -11,6 +11,7 @@
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
 	import AchievementsModal from '#lib/components/AchievementsModal.svelte';
 	import { achievementsStore } from '#lib/achievements/achievementsStore.svelte';
+	import { pwaStore } from '#lib/pwa/pwaStore.svelte';
 
 	let callsignInput = $state('');
 	let roomInput = $state('');
@@ -70,7 +71,7 @@
 	}
 
 	function createRoom() {
-		if (!assetVault.assetsLoaded[selectedEpisode]) return;
+		if (!pwaStore.isOnline || !assetVault.assetsLoaded[selectedEpisode]) return;
 		const code = generateRoomCode();
 		void goto(`/race/${code}?ep=${selectedEpisode}`);
 	}
@@ -82,6 +83,7 @@
 
 	function joinRoom(e: Event) {
 		e.preventDefault();
+		if (!pwaStore.isOnline) return;
 		const raw = roomInput.trim();
 		if (!raw) return;
 
@@ -141,6 +143,15 @@
 		<div class="dos-titlebar">
 			<span>COMMANDER KEEN — GHOST RACE</span>
 			<div class="titlebar-right">
+				{#if pwaStore.canInstall}
+					<button
+						type="button"
+						class="dos-btn dos-btn--sm dos-btn--primary"
+						onclick={() => void pwaStore.promptInstall()}
+					>
+						[ INSTALL APP ]
+					</button>
+				{/if}
 				<button
 					type="button"
 					class="dos-btn dos-btn--sm"
@@ -175,6 +186,12 @@
 			</pre>
 			<div class="mobile-hero" aria-hidden="true">KEEN RACE</div>
 
+			{#if !pwaStore.isOnline}
+				<div class="offline-banner" role="status">
+					[ OFFLINE MODE ] — SOLO PRACTICE WORKS OFFLINE. RECONNECT TO THE INTERNET FOR ONLINE RACES.
+				</div>
+			{/if}
+
 			<p class="prompt-line">
 				&gt;
 				<span class="ega-text-white">
@@ -182,6 +199,8 @@
 						CHECKING YOUR SAVED GAME FILES...
 					{:else if !assetVault.anyLoaded}
 						ADD YOUR KEEN 1–3 FILES BELOW TO START RACING OR PRACTICING
+					{:else if !pwaStore.isOnline}
+						OFFLINE MODE: PICK AN EPISODE BELOW TO LAUNCH SOLO PRACTICE
 					{:else}
 						PICK AN EPISODE TO RACE, PRACTICE SOLO, OR JOIN A FRIEND'S ROOM
 					{/if}
@@ -259,7 +278,7 @@
 				<div class="dos-window dos-window--dark subpanel">
 					<div class="dos-titlebar">
 						<span>1. CREATE A RACE ROOM</span>
-						<span>{assetVault.loadedCount}/3 READY</span>
+						<span>{pwaStore.isOnline ? `${assetVault.loadedCount}/3 READY` : 'ONLINE ONLY'}</span>
 					</div>
 					<div class="dos-body subpanel-body">
 						<div class="ep-list">
@@ -292,10 +311,13 @@
 							<button
 								type="button"
 								class="dos-btn dos-btn--primary"
-								disabled={!canCreateSelected}
+								disabled={!canCreateSelected || !pwaStore.isOnline}
+								title={!pwaStore.isOnline ? 'Reconnect to the internet to host an online race' : undefined}
 								onclick={createRoom}
 							>
-								{#if !assetVault.anyLoaded}
+								{#if !pwaStore.isOnline}
+									[ REQUIRES INTERNET ]
+								{:else if !assetVault.anyLoaded}
 									[ ADD GAME FILES FIRST ]
 								{:else if !canCreateSelected}
 									[ NEED EP{selectedEpisode} FILES ]
@@ -319,30 +341,41 @@
 
 				<!-- Join Room -->
 				<form class="dos-window dos-window--dark subpanel" onsubmit={joinRoom}>
-					<div class="dos-titlebar">2. JOIN A FRIEND'S ROOM</div>
+					<div class="dos-titlebar">
+						<span>2. JOIN A FRIEND'S ROOM</span>
+						{#if !pwaStore.isOnline}
+							<span>ONLINE ONLY</span>
+						{/if}
+					</div>
 					<div class="dos-body subpanel-body">
 						<label class="field">
 							<span class="ega-text-yellow">ROOM CODE:</span>
 							<input
 								class="dos-input"
 								type="text"
-								placeholder="CODE OR INVITE LINK"
+								placeholder={pwaStore.isOnline ? 'CODE OR INVITE LINK' : 'REQUIRES INTERNET'}
 								maxlength={256}
+								disabled={!pwaStore.isOnline}
 								bind:value={roomInput}
 							/>
 						</label>
 
 						<p class="note-text">
-							RACE LIVE SIDE-BY-SIDE WITH TINTED PLAYER GHOSTS, SHARED SCOREBOARDS, AND STAGE
-							SPLITS.
+							{#if pwaStore.isOnline}
+								RACE LIVE SIDE-BY-SIDE WITH TINTED PLAYER GHOSTS, SHARED SCOREBOARDS, AND STAGE
+								SPLITS.
+							{:else}
+								ONLINE MULTIPLAYER REQUIRES AN INTERNET CONNECTION. USE SOLO PRACTICE BELOW TO PLAY
+								OFFLINE!
+							{/if}
 						</p>
 
 						<button
 							type="submit"
 							class="dos-btn dos-btn--primary"
-							disabled={roomInput.trim().length === 0}
+							disabled={!pwaStore.isOnline || roomInput.trim().length === 0}
 						>
-							[ JOIN ROOM ]
+							{pwaStore.isOnline ? '[ JOIN ROOM ]' : '[ REQUIRES INTERNET ]'}
 						</button>
 					</div>
 				</form>
@@ -351,7 +384,7 @@
 			<!-- Solo Practice Mode -->
 			<div class="dos-window dos-window--dark practice-banner">
 				<div class="dos-titlebar">
-					<span>3. SOLO PRACTICE MODE</span>
+					<span>3. SOLO PRACTICE MODE {!pwaStore.isOnline ? '· OFFLINE READY' : ''}</span>
 					<span>
 						{saveStateVault.totalCount} SAVED
 						{#if saveStateVault.countByEpisode[selectedEpisode] > 0}
@@ -364,7 +397,7 @@
 						TRAIN ANY STAGE AT ANY DIFFICULTY WITH INSTANT CHECKPOINTS, QUICK-SAVE (<strong
 							class="ega-text-yellow">[</strong
 						>) / QUICK-LOAD (<strong class="ega-text-yellow">]</strong>), AND SHAREABLE SAVE
-						BACKUPS. NOT RECORDED ON LEADERBOARDS.
+						BACKUPS. WORKS COMPLETELY OFFLINE.
 					</p>
 					<button
 						type="button"
@@ -376,6 +409,8 @@
 							[ ADD GAME FILES FIRST ]
 						{:else if !canCreateSelected}
 							[ NEED EP{selectedEpisode} FILES ]
+						{:else if !pwaStore.isOnline}
+							[ PRACTICE EP{selectedEpisode} · OFFLINE ]
 						{:else}
 							[ PRACTICE EP{selectedEpisode} ]
 						{/if}
@@ -387,6 +422,16 @@
 </main>
 
 <style>
+	.offline-banner {
+		padding: 7px 10px;
+		background-color: var(--ega-brown);
+		border: 2px solid var(--ega-yellow);
+		color: var(--ega-yellow);
+		font-size: 12px;
+		font-weight: 700;
+		text-align: center;
+	}
+
 	.boot-shell {
 		min-height: 100vh;
 		display: flex;

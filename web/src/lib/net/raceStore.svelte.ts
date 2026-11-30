@@ -695,7 +695,8 @@ export class RaceStore {
 			},
 			onClose: (ev) => {
 				this.connected = false;
-				if (!ev.wasClean && ev.code !== 1000) {
+				const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+				if (!offline && !ev.wasClean && ev.code !== 1000) {
 					this.pushError(
 						'NET',
 						`ERR_WS_${ev.code || 'DROP'}`,
@@ -704,6 +705,11 @@ export class RaceStore {
 				}
 			},
 			onError: (url) => {
+				const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+				if (offline) {
+					this.connectionError = 'INTERNET CONNECTION REQUIRED FOR ONLINE PLAY';
+					return;
+				}
 				const msg = `UNABLE TO CONNECT TO RACE SERVER (${url})`;
 				this.connectionError = msg;
 				this.pushError('NET', 'ERR_NET_UNREACH', msg, {

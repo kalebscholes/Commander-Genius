@@ -8,6 +8,7 @@
 		type HighScoreSortKey
 	} from '../scores/ranking';
 	import { DIFFICULTY_META, EPISODE_META, formatRaceClock } from '../theme/ega';
+	import { pwaStore } from '../pwa/pwaStore.svelte';
 
 	interface Props {
 		open: boolean;
@@ -30,7 +31,11 @@
 		}
 		activeEpisode = initialEpisode;
 		highScoresStore.init();
-		void highScoresStore.refreshServerScores();
+		if (pwaStore.isOnline) {
+			void highScoresStore.refreshServerScores();
+		} else {
+			sourceTab = 'local';
+		}
 	});
 
 	const activeEntries = $derived(
@@ -237,7 +242,12 @@
 					</div>
 				</div>
 
-				{#if sourceTab === 'server' && highScoresStore.serverError}
+				{#if sourceTab === 'server' && !pwaStore.isOnline}
+					<div class="hs-error">
+						&gt; YOU ARE OFFLINE — GLOBAL LEADERBOARD REQUIRES AN INTERNET CONNECTION. VIEW YOUR
+						LOCAL BESTS IN [ MY BESTS ].
+					</div>
+				{:else if sourceTab === 'server' && highScoresStore.serverError}
 					<div class="hs-error">
 						&gt; GLOBAL LEADERBOARD OFFLINE ({highScoresStore.serverError}) — SWITCH TO MY BESTS OR
 						RETRY

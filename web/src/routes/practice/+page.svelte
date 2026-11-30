@@ -16,6 +16,7 @@
 	import MedalIcon from '#lib/components/MedalIcon.svelte';
 	import { achievementsStore } from '#lib/achievements/achievementsStore.svelte';
 	import { getAchievementDef } from '#lib/achievements/catalog';
+	import { pwaStore } from '#lib/pwa/pwaStore.svelte';
 
 	const store = new RaceStore();
 	let configOpen = $state(false);
@@ -74,7 +75,13 @@
 				<span class="dos-cursor"></span>
 			</span>
 			<div class="topbar-actions">
-				<span class="practice-pill">SOLO OFFLINE</span>
+				<span class="practice-pill">
+					{!pwaStore.isOnline
+						? 'OFFLINE MODE'
+						: pwaStore.offlineReady
+							? 'SOLO · OFFLINE READY'
+							: 'SOLO OFFLINE'}
+				</span>
 				<button
 					type="button"
 					class="dos-btn dos-btn--sm"

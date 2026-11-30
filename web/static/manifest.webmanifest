@@ -1,0 +1,62 @@
+{
+	"name": "Commander Keen — Ghost Race",
+	"short_name": "Keen Race",
+	"description": "Real-time multiplayer Commander Keen Vorticons ghost racing & offline solo practice.",
+	"id": "/",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"display_override": ["standalone", "minimal-ui"],
+	"orientation": "any",
+	"background_color": "#0000aa",
+	"theme_color": "#0000aa",
+	"categories": ["games", "entertainment"],
+	"icons": [
+		{
+			"src": "/icons/icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "/icons/icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "/icons/icon-512-maskable.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "maskable"
+		}
+	],
+	"shortcuts": [
+		{
+			"name": "Solo Practice (Offline)",
+			"short_name": "Practice",
+			"description": "Play Commander Keen solo with checkpoints — works offline",
+			"url": "/practice",
+			"icons": [
+				{
+					"src": "/icons/icon-192.png",
+					"sizes": "192x192",
+					"type": "image/png"
+				}
+			]
+		},
+		{
+			"name": "Home / Race Lobby",
+			"short_name": "Race",
+			"description": "Create or join an online Ghost Race room",
+			"url": "/",
+			"icons": [
+				{
+					"src": "/icons/icon-192.png",
+					"sizes": "192x192",
+					"type": "image/png"
+				}
+			]
+		}
+	]
+}

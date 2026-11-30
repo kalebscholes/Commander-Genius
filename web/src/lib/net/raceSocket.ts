@@ -46,15 +46,40 @@ export class RaceSocket {
 	private retryDelayMs = INITIAL_RETRY_MS;
 	private retryTimer: ReturnType<typeof setTimeout> | null = null;
 	private readonly opts: RaceSocketOptions;
+	private readonly handleOnline = () => {
+		if (this.closedByUser) return;
+		this.retryDelayMs = INITIAL_RETRY_MS;
+		if (this.retryTimer !== null) {
+			clearTimeout(this.retryTimer);
+			this.retryTimer = null;
+		}
+		if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
+			this.open();
+		}
+	};
+	private readonly handleOffline = () => {
+		if (this.retryTimer !== null) {
+			clearTimeout(this.retryTimer);
+			this.retryTimer = null;
+		}
+	};
 
 	constructor(opts: RaceSocketOptions) {
 		this.opts = opts;
 		this.url = buildRaceSocketUrl(opts.roomId, opts.baseUrl);
+		if (typeof window !== 'undefined') {
+			window.addEventListener('online', this.handleOnline);
+			window.addEventListener('offline', this.handleOffline);
+		}
 		this.open();
 	}
 
+	private isBrowserOffline(): boolean {
+		return typeof navigator !== 'undefined' && navigator.onLine === false;
+	}
+
 	private open() {
-		if (this.closedByUser) return;
+		if (this.closedByUser || this.isBrowserOffline()) return;
 
 		try {
 			const ws = new WebSocket(this.url);
@@ -72,7 +97,9 @@ export class RaceSocket {
 			});
 
 			ws.addEventListener('error', () => {
-				this.opts.onError?.(this.url);
+				if (!this.isBrowserOffline()) {
+					this.opts.onError?.(this.url);
+				}
 			});
 
 			ws.addEventListener('close', (ev) => {
@@ -80,18 +107,20 @@ export class RaceSocket {
 					this.ws = null;
 				}
 				this.opts.onClose?.(ev);
-				if (!this.closedByUser) {
+				if (!this.closedByUser && !this.isBrowserOffline()) {
 					this.scheduleReconnect();
 				}
 			});
 		} catch {
-			this.opts.onError?.(this.url);
-			this.scheduleReconnect();
+			if (!this.isBrowserOffline()) {
+				this.opts.onError?.(this.url);
+				this.scheduleReconnect();
+			}
 		}
 	}
 
 	private scheduleReconnect() {
-		if (this.closedByUser || this.retryTimer !== null) return;
+		if (this.closedByUser || this.retryTimer !== null || this.isBrowserOffline()) return;
 		const delay = this.retryDelayMs;
 		this.retryDelayMs = Math.min(MAX_RETRY_MS, this.retryDelayMs * 2);
 		this.retryTimer = setTimeout(() => {
@@ -110,6 +139,10 @@ export class RaceSocket {
 
 	close() {
 		this.closedByUser = true;
+		if (typeof window !== 'undefined') {
+			window.removeEventListener('online', this.handleOnline);
+			window.removeEventListener('offline', this.handleOffline);
+		}
 		if (this.retryTimer !== null) {
 			clearTimeout(this.retryTimer);
 			this.retryTimer = null;

@@ -19,6 +19,7 @@
 	import PeerStageNotifications from '#lib/components/PeerStageNotifications.svelte';
 	import DropOutModal from '#lib/components/DropOutModal.svelte';
 	import { achievementsStore } from '#lib/achievements/achievementsStore.svelte';
+	import { pwaStore } from '#lib/pwa/pwaStore.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -169,6 +170,34 @@
 
 <PeerStageNotifications {store} />
 
+{#if !pwaStore.isOnline && !store.connected}
+	<div class="offline-gate-backdrop" role="dialog" aria-modal="true" aria-label="Internet connection required">
+		<div class="dos-window offline-gate-card">
+			<div class="dos-titlebar offline-gate-titlebar">
+				<span>CONNECTION REQUIRED — ONLINE PLAY</span>
+				<span>OFFLINE</span>
+			</div>
+			<div class="dos-body offline-gate-body">
+				<p class="ega-text-yellow offline-gate-lead">
+					ONLINE GHOST RACES REQUIRE AN INTERNET CONNECTION.
+				</p>
+				<p class="offline-gate-sub">
+					WAITING FOR NETWORK TO RECONNECT TO ROOM <strong>{roomId}</strong>... YOU CAN ALSO JUMP
+					INTO SOLO PRACTICE OFFLINE RIGHT NOW.
+				</p>
+				<div class="offline-gate-actions">
+					<a href="/practice?ep={store.episode}" class="dos-btn dos-btn--primary">
+						[ PLAY SOLO PRACTICE OFFLINE ]
+					</a>
+					<button type="button" class="dos-btn" onclick={confirmLeaveRoom}>
+						[ BACK TO HOME ]
+					</button>
+				</div>
+			</div>
+		</div>
+	</div>
+{/if}
+
 <div class="race-shell">
 	<header class="dos-window topbar">
 		<div class="dos-titlebar">
@@ -228,6 +257,58 @@
 </div>
 
 <style>
+	.offline-gate-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 88;
+		background-color: rgba(0, 0, 24, 0.86);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 16px;
+	}
+
+	.offline-gate-card {
+		width: 100%;
+		max-width: 540px;
+		border-color: var(--ega-yellow);
+	}
+
+	.offline-gate-titlebar {
+		background-color: var(--ega-brown);
+		color: var(--ega-yellow);
+	}
+
+	.offline-gate-body {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		text-align: center;
+		gap: 12px;
+		padding: 18px 16px;
+	}
+
+	.offline-gate-lead {
+		margin: 0;
+		font-size: 14px;
+		font-weight: 700;
+	}
+
+	.offline-gate-sub {
+		margin: 0;
+		font-size: 12px;
+		color: var(--ega-lgrey);
+		line-height: 1.5;
+	}
+
+	.offline-gate-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 10px;
+		margin-top: 4px;
+	}
+
 	.race-shell {
 		max-width: 1380px;
 		margin: 0 auto;
