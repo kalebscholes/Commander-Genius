@@ -31,7 +31,7 @@
 namespace
 {
     bool sInputInitialized = false;
-    int sDefaultControlPreset = 0; // 0 = Classic DOS, 1 = macOS (Shift/Opt/Space), 2 = Z-X Retro
+    int sDefaultControlPreset = 0; // 0 = Classic DOS, 1 = macOS (Shift/Opt/Space), 2 = Z-X Retro, 3 = WASD (Space/J/K)
     void (*sControlsChangedCallback)() = nullptr;
 
     void notifyControlsChanged()
@@ -50,7 +50,7 @@ bool CInput::isInitialized()
 
 void CInput::setDefaultControlPreset(int preset)
 {
-    if (preset < 0 || preset > 2)
+    if (preset < 0 || preset > 3)
     {
         preset = 0;
     }
@@ -164,10 +164,21 @@ void CInput::resetControls(const int player)
 #else
     // These are the default keyboard commands
 
-    curInput[IC_LEFT].keysym = SDLK_LEFT;
-    curInput[IC_UP].keysym = SDLK_UP;
-    curInput[IC_RIGHT].keysym = SDLK_RIGHT;
-    curInput[IC_DOWN].keysym = SDLK_DOWN;
+    if (sDefaultControlPreset == 3)
+    {
+        // WASD layout: W/A/S/D move, Space = Jump, J = Pogo, K = Raygun
+        curInput[IC_LEFT].keysym = SDLK_a;
+        curInput[IC_UP].keysym = SDLK_w;
+        curInput[IC_RIGHT].keysym = SDLK_d;
+        curInput[IC_DOWN].keysym = SDLK_s;
+    }
+    else
+    {
+        curInput[IC_LEFT].keysym = SDLK_LEFT;
+        curInput[IC_UP].keysym = SDLK_UP;
+        curInput[IC_RIGHT].keysym = SDLK_RIGHT;
+        curInput[IC_DOWN].keysym = SDLK_DOWN;
+    }
 
     curInput[IC_UPPERLEFT].keysym = SDLK_HOME;
     curInput[IC_UPPERRIGHT].keysym = SDLK_PAGEUP;
@@ -187,6 +198,13 @@ void CInput::resetControls(const int player)
         curInput[IC_JUMP].keysym = SDLK_z;
         curInput[IC_POGO].keysym = SDLK_x;
         curInput[IC_FIRE].keysym = SDLK_SPACE;
+    }
+    else if (sDefaultControlPreset == 3)
+    {
+        // WASD layout: Space = Jump, J = Pogo, K = Raygun
+        curInput[IC_JUMP].keysym = SDLK_SPACE;
+        curInput[IC_POGO].keysym = SDLK_j;
+        curInput[IC_FIRE].keysym = SDLK_k;
     }
     else
     {
@@ -322,10 +340,20 @@ void CInput::applyControlPreset(const int player, const int preset)
 
     setDefaultControlPreset(preset);
 
-    setKeyboardCommand(player, IC_LEFT, SDLK_LEFT);
-    setKeyboardCommand(player, IC_RIGHT, SDLK_RIGHT);
-    setKeyboardCommand(player, IC_UP, SDLK_UP);
-    setKeyboardCommand(player, IC_DOWN, SDLK_DOWN);
+    if (sDefaultControlPreset == 3)
+    {
+        setKeyboardCommand(player, IC_LEFT, SDLK_a);
+        setKeyboardCommand(player, IC_RIGHT, SDLK_d);
+        setKeyboardCommand(player, IC_UP, SDLK_w);
+        setKeyboardCommand(player, IC_DOWN, SDLK_s);
+    }
+    else
+    {
+        setKeyboardCommand(player, IC_LEFT, SDLK_LEFT);
+        setKeyboardCommand(player, IC_RIGHT, SDLK_RIGHT);
+        setKeyboardCommand(player, IC_UP, SDLK_UP);
+        setKeyboardCommand(player, IC_DOWN, SDLK_DOWN);
+    }
     setKeyboardCommand(player, IC_STATUS, SDLK_RETURN);
     setKeyboardCommand(player, IC_BACK, SDLK_ESCAPE);
 
@@ -342,6 +370,13 @@ void CInput::applyControlPreset(const int player, const int preset)
         setKeyboardCommand(player, IC_JUMP, SDLK_z);
         setKeyboardCommand(player, IC_POGO, SDLK_x);
         setKeyboardCommand(player, IC_FIRE, SDLK_SPACE);
+    }
+    else if (sDefaultControlPreset == 3)
+    {
+        // WASD layout: Space = Jump, J = Pogo, K = Raygun
+        setKeyboardCommand(player, IC_JUMP, SDLK_SPACE);
+        setKeyboardCommand(player, IC_POGO, SDLK_j);
+        setKeyboardCommand(player, IC_FIRE, SDLK_k);
     }
     else
     {

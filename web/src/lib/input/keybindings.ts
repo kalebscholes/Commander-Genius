@@ -1,5 +1,5 @@
 export type BrowserOS = 'macos' | 'windows' | 'linux';
-export type ControlPresetId = 'macos' | 'classic' | 'zx';
+export type ControlPresetId = 'macos' | 'classic' | 'zx' | 'wasd';
 export type StoredControlMode = ControlPresetId | 'custom';
 
 /** Matches enum InpCmd in GsKit/base/InputEvents.h */
@@ -28,6 +28,8 @@ export const SDLK = {
 	A: 97,
 	C: 99,
 	D: 100,
+	J: 106,
+	K: 107,
 	S: 115,
 	W: 119,
 	X: 120,
@@ -77,7 +79,8 @@ export interface LobbyHotkeys {
 export const PRESET_CODE_MAP: Record<ControlPresetId, number> = {
 	classic: 0,
 	macos: 1,
-	zx: 2
+	zx: 2,
+	wasd: 3
 };
 
 export const CONTROL_PRESETS: Record<ControlPresetId, ActiveKeybindings> = {
@@ -111,6 +114,17 @@ export const CONTROL_PRESETS: Record<ControlPresetId, ActiveKeybindings> = {
 		jump: SDLK.Z,
 		pogo: SDLK.X,
 		fire: SDLK.SPACE,
+		status: SDLK.RETURN,
+		back: SDLK.ESCAPE
+	},
+	wasd: {
+		left: SDLK.A,
+		right: SDLK.D,
+		up: SDLK.W,
+		down: SDLK.S,
+		jump: SDLK.SPACE,
+		pogo: SDLK.J,
+		fire: SDLK.K,
 		status: SDLK.RETURN,
 		back: SDLK.ESCAPE
 	}
@@ -165,7 +179,7 @@ export function getPresetBindings(preset: ControlPresetId): ActiveKeybindings {
 }
 
 export function matchControlPreset(bindings: ActiveKeybindings): StoredControlMode {
-	for (const id of ['macos', 'classic', 'zx'] as ControlPresetId[]) {
+	for (const id of ['macos', 'classic', 'zx', 'wasd'] as ControlPresetId[]) {
 		const p = CONTROL_PRESETS[id];
 		if (
 			bindings.left === p.left &&

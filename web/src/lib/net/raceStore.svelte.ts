@@ -594,7 +594,13 @@ export class RaceStore {
 		} catch {
 			stored = null;
 		}
-		if (stored === 'macos' || stored === 'classic' || stored === 'zx' || stored === 'custom') {
+		if (
+			stored === 'macos' ||
+			stored === 'classic' ||
+			stored === 'zx' ||
+			stored === 'wasd' ||
+			stored === 'custom'
+		) {
 			this.controlMode = stored;
 		} else {
 			this.controlMode = fallbackPreset;

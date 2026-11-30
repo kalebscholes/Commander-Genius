@@ -75,18 +75,22 @@ namespace
     {
         switch (command)
         {
-            case IC_LEFT:   return SDLK_LEFT;
-            case IC_RIGHT:  return SDLK_RIGHT;
-            case IC_UP:     return SDLK_UP;
-            case IC_DOWN:   return SDLK_DOWN;
+            case IC_LEFT:   return preset == 3 ? SDLK_a : SDLK_LEFT;
+            case IC_RIGHT:  return preset == 3 ? SDLK_d : SDLK_RIGHT;
+            case IC_UP:     return preset == 3 ? SDLK_w : SDLK_UP;
+            case IC_DOWN:   return preset == 3 ? SDLK_s : SDLK_DOWN;
             case IC_JUMP:
                 if (preset == 1) return SDLK_LSHIFT;
                 if (preset == 2) return SDLK_z;
+                if (preset == 3) return SDLK_SPACE;
                 return SDLK_LCTRL;
             case IC_POGO:
                 if (preset == 2) return SDLK_x;
+                if (preset == 3) return SDLK_j;
                 return SDLK_LALT;
-            case IC_FIRE:   return SDLK_SPACE;
+            case IC_FIRE:
+                if (preset == 3) return SDLK_k;
+                return SDLK_SPACE;
             case IC_STATUS: return SDLK_RETURN;
             case IC_BACK:   return SDLK_ESCAPE;
             default:        return SDLK_UNKNOWN;
@@ -398,7 +402,7 @@ CG_WEB_EXPORT void launch_vorticon_episode(int episode)
 
 CG_WEB_EXPORT void set_control_preset(int preset, int apply_now)
 {
-    const int clamped = std::clamp(preset, 0, 2);
+    const int clamped = std::clamp(preset, 0, 3);
     CInput::setControlsChangedCallback(&WebBridge::notifyControlsChanged);
     CInput::setDefaultControlPreset(clamped);
 

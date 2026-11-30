@@ -40,7 +40,13 @@
 		const fallback = getDefaultPresetForOS(localOS);
 		try {
 			const saved = window.localStorage.getItem(CONTROL_PRESET_STORAGE_KEY);
-			if (saved === 'macos' || saved === 'classic' || saved === 'zx' || saved === 'custom') {
+			if (
+				saved === 'macos' ||
+				saved === 'classic' ||
+				saved === 'zx' ||
+				saved === 'wasd' ||
+				saved === 'custom'
+			) {
 				localMode = saved;
 			} else {
 				localMode = fallback;
@@ -72,9 +78,10 @@
 	const osBadge = $derived(getOsBadgeLabel(activeOS));
 
 	const PRESETS: { id: ControlPresetId; label: string; desc: string }[] = [
-		{ id: 'macos', label: 'MACOS', desc: 'SHIFT = JUMP | OPT = POGO | SPACE = FIRE' },
-		{ id: 'classic', label: 'CLASSIC', desc: 'CTRL = JUMP | ALT = POGO | SPACE = FIRE' },
-		{ id: 'zx', label: 'Z-X', desc: 'Z = JUMP | X = POGO | SPACE = FIRE' }
+		{ id: 'wasd', label: 'WASD', desc: 'WASD = MOVE | SPACE = JUMP | J = POGO | K = FIRE' },
+		{ id: 'macos', label: 'MACOS', desc: 'ARROWS | SHIFT = JUMP | OPT = POGO | SPACE = FIRE' },
+		{ id: 'classic', label: 'CLASSIC', desc: 'ARROWS | CTRL = JUMP | ALT = POGO | SPACE = FIRE' },
+		{ id: 'zx', label: 'Z-X', desc: 'ARROWS | Z = JUMP | X = POGO | SPACE = FIRE' }
 	];
 
 	function selectPreset(id: ControlPresetId) {
