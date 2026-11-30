@@ -3,6 +3,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { HighScoreStore, type HighScoreInput } from "./highScores.js";
 import type { VorticonEpisode } from "./protocol.js";
 import { RaceRoom } from "./room.js";
+import { PlayStatsStore } from "./stats.js";
 
 const HOST = process.env.HOST ?? "0.0.0.0";
 const PORT = Number(process.env.PORT ?? 1999);
@@ -16,6 +17,7 @@ interface AliveWebSocket extends WebSocket {
 
 const rooms = new Map<string, RaceRoom>();
 const highScores = new HighScoreStore();
+const playStats = new PlayStatsStore();
 
 function parseRoomId(pathname: string): string | null {
   const match = pathname.match(/^\/race\/([A-Za-z0-9_-]{1,32})\/?$/i);
@@ -87,7 +89,31 @@ const server = http.createServer((req, res) => {
       status: "ok",
       rooms: rooms.size,
       connections,
+      totalPlayTimeMs: playStats.getTotalPlayTimeMs(),
     });
+    return;
+  }
+
+  if (url.pathname === "/api/stats/playtime" && req.method === "POST") {
+    void readJsonBody(req)
+      .then((payload) => {
+        if (!payload || typeof payload !== "object") {
+          sendJson(res, 400, { error: "INVALID_PAYLOAD" });
+          return;
+        }
+        const deltaMs = (payload as { deltaMs?: unknown }).deltaMs;
+        if (typeof deltaMs !== "number" || !Number.isFinite(deltaMs) || deltaMs <= 0) {
+          sendJson(res, 400, { error: "INVALID_DELTA_MS" });
+          return;
+        }
+        playStats.addPlayTimeMs(deltaMs, true);
+        sendJson(res, 200, { totalPlayTimeMs: playStats.getTotalPlayTimeMs() });
+      })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : "INVALID_BODY";
+        const code = message === "BODY_TOO_LARGE" ? 413 : 400;
+        sendJson(res, code, { error: message });
+      });
     return;
   }
 
@@ -203,17 +229,23 @@ const heartbeatTimer = setInterval(() => {
   }
 }, HEARTBEAT_INTERVAL_MS);
 
-// Enforce competitive pace-gap & finisher grace timers every second
+// Enforce competitive pace-gap & finisher grace timers and track active play time every second
 const graceTimerInterval = setInterval(() => {
   const now = Date.now();
+  let activePlayers = 0;
   for (const room of rooms.values()) {
     room.tickGraceTimers(now);
+    activePlayers += room.activePlayingCount;
+  }
+  if (activePlayers > 0) {
+    playStats.addPlayTimeMs(activePlayers * 1000);
   }
 }, 1000);
 
 function shutdown() {
   clearInterval(heartbeatTimer);
   clearInterval(graceTimerInterval);
+  playStats.flushSync();
   for (const client of wss.clients) {
     client.close(1001, "Server shutting down");
   }

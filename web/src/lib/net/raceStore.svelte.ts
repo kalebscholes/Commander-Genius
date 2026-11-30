@@ -1,4 +1,5 @@
 import { RaceSocket } from './raceSocket';
+import { buildApiBaseUrl } from './apiBase';
 import type {
 	ClientMessage,
 	DnfReason,
@@ -769,6 +770,7 @@ export class RaceStore {
 	}
 
 	disconnect() {
+		this.flushPracticePlayTime();
 		this.dismissStageSummary();
 		this.externalPause = false;
 		if (this.wasmReady) {
@@ -1317,6 +1319,33 @@ export class RaceStore {
 	private trackedStageEnteredAtMs: number | null = null;
 	private trackedStagePausedAccumMs = 0;
 	private trackedStagePauseStartedAtMs: number | null = null;
+	private practicePlayTimeLastTickMs: number | null = null;
+	private practicePlayTimeAccumMs = 0;
+
+	private flushPracticePlayTime(force = true) {
+		const deltaMs = Math.round(this.practicePlayTimeAccumMs);
+		if (deltaMs < 1000) {
+			if (force) this.practicePlayTimeAccumMs = 0;
+			return;
+		}
+		if (!force && deltaMs < 30_000) return;
+		this.practicePlayTimeAccumMs = 0;
+		if (typeof window === 'undefined' || !navigator.onLine) return;
+		const url = `${buildApiBaseUrl()}/api/stats/playtime`;
+		const body = JSON.stringify({ deltaMs: Math.min(120_000, deltaMs) });
+		if (force && typeof navigator.sendBeacon === 'function') {
+			const blob = new Blob([body], { type: 'application/json' });
+			if (navigator.sendBeacon(url, blob)) return;
+		}
+		void fetch(url, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body,
+			keepalive: force
+		}).catch(() => {
+			// Ignore network errors (offline practice is valid)
+		});
+	}
 
 	dismissPodium() {
 		this.podiumDismissed = true;
@@ -2306,7 +2335,18 @@ export class RaceStore {
 			if (!snap) return;
 			this.localTelemetry = snap;
 
-			this.syncPauseClockNow(Date.now(), snap);
+			const nowTick = Date.now();
+			this.syncPauseClockNow(nowTick, snap);
+			if (this.practiceMode && snap.inGameplay && !this.isEffectivePaused(snap)) {
+				if (this.practicePlayTimeLastTickMs !== null) {
+					const dt = Math.max(0, Math.min(5000, nowTick - this.practicePlayTimeLastTickMs));
+					this.practicePlayTimeAccumMs += dt;
+					this.flushPracticePlayTime(false);
+				}
+				this.practicePlayTimeLastTickMs = nowTick;
+			} else {
+				this.practicePlayTimeLastTickMs = null;
+			}
 
 			if (snap.levelStartSeq !== this.lastLevelStartSeq) {
 				this.lastLevelStartSeq = snap.levelStartSeq;

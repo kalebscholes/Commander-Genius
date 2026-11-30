@@ -194,6 +194,22 @@ export class RaceRoom {
     return this.peers.size;
   }
 
+  get activePlayingCount(): number {
+    if (this.status !== "racing") return 0;
+    let count = 0;
+    for (const peer of this.peers.values()) {
+      if (
+        !peer.isPaused &&
+        !peer.player.droppedOut &&
+        peer.player.finishedMs === null &&
+        peer.player.runStartAt !== null
+      ) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   isEmpty(): boolean {
     return this.peers.size === 0;
   }

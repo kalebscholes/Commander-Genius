@@ -12,6 +12,7 @@
 	import AchievementsModal from '#lib/components/AchievementsModal.svelte';
 	import { achievementsStore } from '#lib/achievements/achievementsStore.svelte';
 	import { pwaStore } from '#lib/pwa/pwaStore.svelte';
+	import { buildApiBaseUrl } from '#lib/net/apiBase';
 
 	let callsignInput = $state('');
 	let roomInput = $state('');
@@ -19,8 +20,24 @@
 	let configOpen = $state(false);
 	let highScoresOpen = $state(false);
 	let achievementsOpen = $state(false);
+	let activePlayerCount = $state(0);
+	let activeRoomCount = $state(0);
+	let totalPlayTimeMs = $state(0);
 
 	const canCreateSelected = $derived(assetVault.assetsLoaded[selectedEpisode]);
+
+	function formatTotalPlayed(ms: number): string {
+		if (ms <= 0) return '';
+		const hours = ms / 3_600_000;
+		if (hours < 0.1) {
+			const mins = Math.max(1, Math.round(ms / 60_000));
+			return `${mins} ${mins === 1 ? 'MIN' : 'MINS'} PLAYED`;
+		}
+		if (hours >= 100) {
+			return `${Math.round(hours).toLocaleString('en-US')} HRS PLAYED`;
+		}
+		return `${hours.toFixed(1)} HRS PLAYED`;
+	}
 
 	function persistCallsign(raw: string) {
 		const cleaned = sanitizeCallsign(raw);
@@ -53,6 +70,67 @@
 		} catch {
 			// Ignore storage errors
 		}
+
+		let pollController: AbortController | null = null;
+		const fetchLiveStats = async () => {
+			if (!pwaStore.isOnline || document.visibilityState !== 'visible') {
+				if (!pwaStore.isOnline) {
+					activePlayerCount = 0;
+					activeRoomCount = 0;
+				}
+				return;
+			}
+			pollController?.abort();
+			pollController = new AbortController();
+			try {
+				const res = await fetch(`${buildApiBaseUrl()}/health`, {
+					signal: pollController.signal,
+					cache: 'no-store'
+				});
+				if (!res.ok) return;
+				const data = (await res.json()) as {
+					connections?: unknown;
+					rooms?: unknown;
+					totalPlayTimeMs?: unknown;
+				};
+				activePlayerCount =
+					typeof data.connections === 'number' && Number.isFinite(data.connections)
+						? Math.max(0, Math.round(data.connections))
+						: 0;
+				activeRoomCount =
+					typeof data.rooms === 'number' && Number.isFinite(data.rooms)
+						? Math.max(0, Math.round(data.rooms))
+						: 0;
+				if (typeof data.totalPlayTimeMs === 'number' && Number.isFinite(data.totalPlayTimeMs)) {
+					totalPlayTimeMs = Math.max(0, Math.round(data.totalPlayTimeMs));
+				}
+			} catch {
+				// Ignore transient network / abort errors
+			}
+		};
+
+		void fetchLiveStats();
+		const pollTimer = setInterval(() => {
+			void fetchLiveStats();
+		}, 15_000);
+		const onVisibilityOrOnline = () => {
+			void fetchLiveStats();
+		};
+		const onOffline = () => {
+			activePlayerCount = 0;
+			activeRoomCount = 0;
+		};
+		document.addEventListener('visibilitychange', onVisibilityOrOnline);
+		window.addEventListener('online', onVisibilityOrOnline);
+		window.addEventListener('offline', onOffline);
+
+		return () => {
+			clearInterval(pollTimer);
+			pollController?.abort();
+			document.removeEventListener('visibilitychange', onVisibilityOrOnline);
+			window.removeEventListener('online', onVisibilityOrOnline);
+			window.removeEventListener('offline', onOffline);
+		};
 	});
 
 	$effect(() => {
@@ -403,6 +481,34 @@
 					</button>
 				</div>
 			</div>
+
+			{#if pwaStore.isOnline && (activePlayerCount > 0 || totalPlayTimeMs > 0)}
+				{@const hoursLabel = formatTotalPlayed(totalPlayTimeMs)}
+				<div class="live-stats-footer" aria-live="polite">
+					{#if activePlayerCount > 0}
+						<span class="live-stats-item">
+							<span class="live-dot" aria-hidden="true"></span>
+							<strong class="ega-text-lgreen">{activePlayerCount}</strong>
+							<span>{activePlayerCount === 1 ? 'PLAYER' : 'PLAYERS'} PLAYING</span>
+						</span>
+						{#if activeRoomCount > 0}
+							<span class="live-sep" aria-hidden="true">·</span>
+							<span class="live-stats-item">
+								<strong class="ega-text-cyan">{activeRoomCount}</strong>
+								<span>{activeRoomCount === 1 ? 'ROOM' : 'ROOMS'}</span>
+							</span>
+						{/if}
+					{/if}
+					{#if hoursLabel}
+						{#if activePlayerCount > 0}
+							<span class="live-sep" aria-hidden="true">·</span>
+						{/if}
+						<span class="live-stats-item">
+							<strong class="ega-text-yellow">{hoursLabel}</strong>
+						</span>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	</div>
 </main>
@@ -673,5 +779,46 @@
 
 	.practice-launch-btn {
 		white-space: nowrap;
+	}
+
+	.live-stats-footer {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 6px 10px;
+		padding: 6px 12px;
+		background-color: var(--ega-black);
+		border: 1px solid var(--ega-dgrey);
+		font-size: 12px;
+		color: var(--ega-lgrey);
+	}
+
+	.live-stats-item {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.live-dot {
+		width: 8px;
+		height: 8px;
+		background-color: var(--ega-lgreen);
+		display: inline-block;
+		animation: livePulse 1.6s steps(2, start) infinite;
+	}
+
+	.live-sep {
+		color: var(--ega-dgrey);
+	}
+
+	@keyframes livePulse {
+		0%,
+		100% {
+			opacity: 1;
+		}
+		50% {
+			opacity: 0.35;
+		}
 	}
 </style>
