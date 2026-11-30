@@ -245,7 +245,7 @@
 						{/each}
 					</div>
 					<button type="button" class="dos-btn dos-btn--sm" onclick={() => (configOpen = true)}>
-						[ MANAGE FILES ]
+						[ + ADD MORE ]
 					</button>
 				</div>
 			{/if}
@@ -284,26 +284,22 @@
 						<div class="ep-list">
 							{#each [1, 2, 3] as ep (ep)}
 								{@const epNum = ep as VorticonEpisode}
-								{@const ready = assetVault.assetsLoaded[epNum]}
-								<button
-									type="button"
-									class="dos-btn ep-choice"
-									class:dos-btn--active={ready && selectedEpisode === epNum}
-									disabled={!ready}
-									onclick={() => (selectedEpisode = epNum)}
-								>
-									<span class="ep-title">
-										{EPISODE_META[epNum].code}: {EPISODE_META[epNum].title}
-									</span>
-									<span class="ep-meta">
-										{#if ready}
+								{#if assetVault.assetsLoaded[epNum]}
+									<button
+										type="button"
+										class="dos-btn ep-choice"
+										class:dos-btn--active={selectedEpisode === epNum}
+										onclick={() => (selectedEpisode = epNum)}
+									>
+										<span class="ep-title">
+											{EPISODE_META[epNum].code}: {EPISODE_META[epNum].title}
+										</span>
+										<span class="ep-meta">
 											<span class="ep-goal">{EPISODE_META[epNum].goalLabel}</span>
 											<span class="ep-tag-ready">[READY]</span>
-										{:else}
-											<span class="ep-tag-empty">[ADD FILES]</span>
-										{/if}
-									</span>
-								</button>
+										</span>
+									</button>
+								{/if}
 							{/each}
 						</div>
 
@@ -325,16 +321,6 @@
 									[ CREATE EP{selectedEpisode} ROOM ]
 								{/if}
 							</button>
-
-							{#if assetVault.anyLoaded && assetVault.loadedCount < 3}
-								<button
-									type="button"
-									class="dos-btn load-more-btn"
-									onclick={() => (configOpen = true)}
-								>
-									[ + ADD MORE EPISODES ]
-								</button>
-							{/if}
 						</div>
 					</div>
 				</div>
@@ -654,20 +640,10 @@
 		font-weight: 700;
 	}
 
-	.ep-tag-empty {
-		font-size: 11px;
-		color: var(--ega-lgrey);
-	}
-
 	.create-actions {
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-	}
-
-	.load-more-btn {
-		font-size: 11px;
-		padding: 4px 8px;
 	}
 
 	.field {
