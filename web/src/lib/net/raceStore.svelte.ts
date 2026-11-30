@@ -2137,6 +2137,7 @@ export class RaceStore {
 						livesDelta: snap.lastLevelLivesDelta,
 						splitMs: existingSplit ?? localElapsed
 					};
+					console.debug('[CG-STAGE-SUMMARY]', this.activeStageSummary);
 					this.trackedStageLevelId = -1;
 					this.trackedStageEnteredAtMs = null;
 				}

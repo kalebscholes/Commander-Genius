@@ -631,11 +631,35 @@
 					SWITCH KEYMAP.
 				</div>
 			{/if}
+		{:else if store.activeStageSummary && !store.isRaceLockedOut}
+			{@const s = store.activeStageSummary}
+			{@const killPct = s.totalEnemies > 0 ? Math.round((s.enemiesKilled / s.totalEnemies) * 100) : 100}
+			<div class="fs-stage-summary" role="status" aria-live="polite">
+				<span class="ega-text-yellow">STAGE CLEARED — {formatLevelName(s.episode, s.levelId)}</span>
+				{#if s.splitMs !== null}
+					<span class="ega-text-green">{formatRaceClock(s.splitMs)}</span>
+				{/if}
+				<span>ENEMIES: <strong class="ega-text-yellow">{s.enemiesKilled}/{s.totalEnemies} ({killPct}%)</strong></span>
+				<span>POINTS: <strong class="ega-text-cyan">+{s.pointsCollected.toLocaleString('en-US')}</strong></span>
+				<span>SHOTS: <strong class="ega-text-white">{s.shotsFired}</strong></span>
+				<span>LIVES: <strong class="ega-text-green">{s.lives}</strong></span>
+				<button
+					type="button"
+					class="dos-btn dos-btn--sm"
+					aria-label="Dismiss stage summary"
+					onclick={() => {
+						store.dismissStageSummary();
+						requestAnimationFrame(() => focusCanvas());
+					}}
+				>
+					[ × ]
+				</button>
+			</div>
 		{/if}
 	</div>
 </section>
 
-{#if store.activeStageSummary && !store.showResultsPodium && !store.isRaceLockedOut && !store.isFullscreen}
+{#if store.activeStageSummary && !store.isRaceLockedOut && !store.isFullscreen}
 	{@const s = store.activeStageSummary}
 	{@const killPct = s.totalEnemies > 0 ? Math.round((s.enemiesKilled / s.totalEnemies) * 100) : 100}
 	<section class="dos-window dos-window--dark stage-summary-panel" role="status" aria-live="polite">
@@ -1100,6 +1124,21 @@
 		color: var(--ega-white);
 		background-color: var(--ega-red);
 		border-color: var(--ega-yellow);
+	}
+
+	.fs-stage-summary {
+		flex-shrink: 0;
+		width: 100%;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 8px 14px;
+		padding: 6px 12px;
+		background-color: #050814;
+		border-top: 2px solid var(--ega-yellow);
+		font-size: 12px;
+		color: var(--ega-lgrey);
 	}
 
 	.stage-summary-panel {
