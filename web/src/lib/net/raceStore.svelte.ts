@@ -493,8 +493,12 @@ export class RaceStore {
 		{ exitTimer: ReturnType<typeof setTimeout>; removeTimer: ReturnType<typeof setTimeout> }
 	>();
 	private clearedStageSequence: number[] = [];
-	private sessionStageClearsCount = 0;
-	private noShotStageStreak = 0;
+	private uniqueClearedStages = new Set<number>();
+	private noShotStageIds = new Set<number>();
+	private noDeathStageIds = new Set<number>();
+	private diedSinceLastClear = false;
+	private diedThisRun = false;
+	private loadedSaveThisRun = false;
 	private prevTeleInGameplay = false;
 	private prevTeleLives = 3;
 	private prevTeleItemsMask = 0;
@@ -511,8 +515,12 @@ export class RaceStore {
 		this.prevTeleItemsMask = 0;
 		if (opts.resetSequence) {
 			this.clearedStageSequence = [];
-			this.sessionStageClearsCount = 0;
-			this.noShotStageStreak = 0;
+			this.uniqueClearedStages.clear();
+			this.noShotStageIds.clear();
+			this.noDeathStageIds.clear();
+			this.diedSinceLastClear = false;
+			this.diedThisRun = false;
+			this.loadedSaveThisRun = false;
 		}
 		if (opts.resetSession) {
 			achievementsStore.resetSession();
@@ -1102,6 +1110,7 @@ export class RaceStore {
 			}
 
 			this.resetAchievementTrackers();
+			this.loadedSaveThisRun = true;
 			this.difficulty = record.difficulty;
 			this.startLevel = record.levelId;
 			this.serverClockOffsetMs = 0;
@@ -2246,6 +2255,16 @@ export class RaceStore {
 				}
 			}
 
+			// Track live deaths immediately so die-and-reenter cannot cheese deathless streaks or Iron Keen
+			const canEarnMedals =
+				this.practiceMode ||
+				(this.status !== 'lobby' && !this.selfDroppedOut && !this.isLateArrivalPending);
+			if (canEarnMedals && this.prevTeleInGameplay && snap.inGameplay && snap.lives < this.prevTeleLives) {
+				this.diedThisRun = true;
+				this.diedSinceLastClear = true;
+				this.noDeathStageIds.clear();
+			}
+
 			if (snap.levelCompleteSeq !== this.lastLevelCompleteSeq) {
 				this.lastLevelCompleteSeq = snap.levelCompleteSeq;
 				const ep =
@@ -2279,64 +2298,85 @@ export class RaceStore {
 					this.trackedStageEnteredAtMs = null;
 
 					// Evaluate client-side Stage Feats & Gameplay Milestones
-					const canEarnStageMedals =
-						this.practiceMode ||
-						(this.status !== 'lobby' && !this.selfDroppedOut && !this.isLateArrivalPending);
+					if (canEarnMedals) {
+						const stageDeathFree = summary.livesDelta >= 0 && !this.diedSinceLastClear;
+						if (summary.livesDelta < 0) {
+							this.diedThisRun = true;
+						}
+						this.diedSinceLastClear = false;
 
-					if (canEarnStageMedals) {
 						if (summary.shotsFired === 0) {
-							this.noShotStageStreak += 1;
-							if (this.noShotStageStreak >= 3) {
+							this.noShotStageIds.add(completedLvl);
+							if (this.noShotStageIds.size >= 3) {
 								this.triggerLocalAchievement('trigger_shy');
-								this.noShotStageStreak = 0;
+								this.noShotStageIds.clear();
 							}
 						} else {
-							this.noShotStageStreak = 0;
+							this.noShotStageIds.clear();
 						}
-						if (summary.totalEnemies > 0 && summary.enemiesKilled === 0) {
+
+						if (summary.totalEnemies >= 6 && summary.enemiesKilled === 0 && stageDeathFree) {
 							this.triggerLocalAchievement('yorp_whisperer');
 						}
-						if (summary.totalEnemies >= 3 && summary.enemiesKilled === summary.totalEnemies) {
+
+						if (summary.totalEnemies >= 8 && summary.enemiesKilled === summary.totalEnemies) {
 							this.triggerLocalAchievement('mars_sweep');
 						}
-						if (
-							summary.livesDelta >= 0 &&
-							(summary.enemiesKilled >= 1 || summary.pointsCollected >= 1000)
-						) {
-							this.triggerLocalAchievement('not_a_scratch');
+
+						if (stageDeathFree) {
+							this.noDeathStageIds.add(completedLvl);
+							if (this.noDeathStageIds.size >= 3) {
+								this.triggerLocalAchievement('not_a_scratch');
+								this.noDeathStageIds.clear();
+							}
+						} else {
+							this.noDeathStageIds.clear();
 						}
-						if (summary.shotsFired >= 25) {
+
+						if (summary.shotsFired >= 40 && summary.enemiesKilled >= 5) {
 							this.triggerLocalAchievement('blaster_happy');
 						}
-						if (summary.itemsCollected >= 15) {
+
+						if (summary.itemsCollected >= 25) {
 							this.triggerLocalAchievement('sugar_rush');
 						}
-						if (summary.pointsCollected >= 5000) {
+
+						if (summary.pointsCollected >= 15_000) {
 							this.triggerLocalAchievement('high_roller');
 						}
-						if (summary.splitMs !== null && summary.splitMs > 0 && summary.splitMs < 30_000) {
+
+						if (
+							summary.splitMs !== null &&
+							summary.splitMs > 0 &&
+							summary.splitMs < 15_000 &&
+							summary.totalEnemies >= 1 &&
+							stageDeathFree
+						) {
 							this.triggerLocalAchievement('pogo_express');
 						}
-						if (summary.lives === 0) {
+
+						if (summary.lives === 0 && summary.totalEnemies >= 3) {
 							this.triggerLocalAchievement('last_helmet');
 						}
 
-						this.sessionStageClearsCount += 1;
-						if (this.sessionStageClearsCount % 5 === 0) {
-							this.triggerLocalAchievement('galaxy_hopper');
-						}
-
-						if (
-							completedLvl >= 1 &&
-							completedLvl <= 16 &&
-							!this.clearedStageSequence.includes(completedLvl)
-						) {
-							this.clearedStageSequence.push(completedLvl);
+						if (completedLvl >= 1 && completedLvl <= 16) {
+							const isNewUnique = !this.uniqueClearedStages.has(completedLvl);
+							this.uniqueClearedStages.add(completedLvl);
 							if (
-								this.clearedStageSequence.length === 16 &&
-								this.clearedStageSequence.every((lvl, idx) => lvl === idx + 1)
+								isNewUnique &&
+								(this.uniqueClearedStages.size === 8 || this.uniqueClearedStages.size === 16)
 							) {
-								this.triggerLocalAchievement('by_the_book');
+								this.triggerLocalAchievement('galaxy_hopper');
+							}
+
+							if (!this.clearedStageSequence.includes(completedLvl)) {
+								this.clearedStageSequence.push(completedLvl);
+								if (
+									this.clearedStageSequence.length === 16 &&
+									this.clearedStageSequence.every((lvl, idx) => lvl === idx + 1)
+								) {
+									this.triggerLocalAchievement('by_the_book');
+								}
 							}
 						}
 					}
@@ -2344,10 +2384,7 @@ export class RaceStore {
 			}
 
 			// Evaluate live-telemetry transition achievements (only while continuously in gameplay)
-			const canEarnLiveMedals =
-				this.practiceMode ||
-				(this.status !== 'lobby' && !this.selfDroppedOut && !this.isLateArrivalPending);
-			if (canEarnLiveMedals && this.prevTeleInGameplay && snap.inGameplay) {
+			if (canEarnMedals && this.prevTeleInGameplay && snap.inGameplay) {
 				const liveEp =
 					snap.episode === 1 || snap.episode === 2 || snap.episode === 3
 						? (snap.episode as VorticonEpisode)
@@ -2361,6 +2398,20 @@ export class RaceStore {
 					}
 					if ((this.prevTeleItemsMask & 0x0f) !== 0x0f && (snap.itemsMask & 0x0f) === 0x0f) {
 						this.triggerLocalAchievement('ship_mechanic');
+					}
+				}
+				// Episode finale victory transition (bit 4 of itemsMask)
+				if (
+					(this.prevTeleItemsMask & (1 << 4)) === 0 &&
+					(snap.itemsMask & (1 << 4)) !== 0 &&
+					!this.loadedSaveThisRun &&
+					this.uniqueClearedStages.size >= 1
+				) {
+					if (!this.diedThisRun) {
+						this.triggerLocalAchievement('iron_keen');
+					}
+					if (this.difficulty >= 3) {
+						this.triggerLocalAchievement('hardcore_hero');
 					}
 				}
 			}

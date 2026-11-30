@@ -17,8 +17,9 @@ import type {
 
 // 5-minute grace window for pace-gap and finisher warnings
 const GRACE_DURATION_MS = 5 * 60 * 1000;
-const PHOTO_FINISH_WINDOW_MS = 10_000;
-const SODA_BREAK_PAUSE_MS = 15_000;
+const PHOTO_FINISH_WINDOW_MS = 5_000;
+const SODA_BREAK_PAUSE_MS = 45_000;
+const BEAT_THE_CLOCK_WINDOW_MS = 60_000;
 const MAX_ACHIEVEMENT_STACK = 99;
 
 // Client-reportable stage & gameplay achievements (server-authoritative match awards cannot be spoofed by clients)
@@ -37,6 +38,8 @@ const CLIENT_REPORTABLE_ACHIEVEMENT_IDS = new Set<string>([
   "ship_mechanic",
   "galaxy_hopper",
   "by_the_book",
+  "iron_keen",
+  "hardcore_hero",
 ]);
 
 // High-contrast 16-color EGA palette swatches for auto-assigned ghost colors
@@ -751,7 +754,7 @@ export class RaceRoom {
           : player.score;
         const safeLives = Number.isFinite(msg.lives) ? Math.round(msg.lives) : player.lives;
         const prevLives = player.lives;
-        const hadActiveGraceWarning = player.graceDeadlineAt !== null;
+        const prevGraceDeadlineAt = player.graceDeadlineAt;
 
         // Track when a player enters a new stage so we can compute individual level time & score delta
         if (msg.levelId >= 1 && msg.levelId <= 16 && msg.levelId !== peer.activeStageId) {
@@ -890,19 +893,24 @@ export class RaceRoom {
 
         // --- Server-Authoritative Competitive Match Awards ---
         if (now >= effectiveStartAt) {
-          // 1. Yorp Chow — first player to lose a life (or game over) in this round
-          if (!this.firstDeathAwarded && (safeLives < prevLives || gameOverJustNow)) {
+          const startedRacers = Array.from(this.peers.values()).filter(
+            (entry) => entry.player.runStartAt !== null
+          );
+          const hasMultipleRacers = startedRacers.length >= 2;
+
+          // 1. Yorp Chow — first player in a 2+ player match to lose a life (or game over) in this round
+          if (hasMultipleRacers && !this.firstDeathAwarded && (safeLives < prevLives || gameOverJustNow)) {
             this.firstDeathAwarded = true;
             this.awardAchievement(player, "yorp_chow");
           }
 
-          // 2. Mars Sprinter — first player to complete any stage in this round
-          if (!this.firstClearAwarded && newlyCompleted !== 0) {
+          // 2. Mars Sprinter — first player in a 2+ player match to complete any stage in this round
+          if (hasMultipleRacers && !this.firstClearAwarded && newlyCompleted !== 0) {
             this.firstClearAwarded = true;
             this.awardAchievement(player, "mars_sprinter");
           }
 
-          // 3. Soda Break — paused for 15+ cumulative seconds during a live race
+          // 3. Soda Break — paused for 45+ cumulative seconds during a live race
           if (
             !player.droppedOut &&
             totalPausedMs >= SODA_BREAK_PAUSE_MS &&
@@ -912,13 +920,18 @@ export class RaceRoom {
             this.awardAchievement(player, "soda_break");
           }
 
-          // 4. Beat the Clock — cleared a stage or finished while Grace Warning was ticking
-          if (hadActiveGraceWarning && (splitsChanged || finishedJustNow)) {
+          // 4. Beat the Clock — cleared a stage or finished with < 60s left on a Grace Warning
+          if (
+            prevGraceDeadlineAt !== null &&
+            prevGraceDeadlineAt - now > 0 &&
+            prevGraceDeadlineAt - now <= BEAT_THE_CLOCK_WINDOW_MS &&
+            (splitsChanged || finishedJustNow)
+          ) {
             this.awardAchievement(player, "beat_the_clock");
           }
 
-          // 5-7. Finish Awards (Galactic Champion, By a Helmet Hair, Last Keen Standing)
-          if (finishedJustNow && player.finishedMs !== null) {
+          // 5-7. Finish Awards (Galactic Champion, By a Helmet Hair, Last Keen Standing) — 2+ racers required
+          if (hasMultipleRacers && finishedJustNow && player.finishedMs !== null) {
             if (this.winnerFinishedMs === null) {
               this.winnerFinishedMs = player.finishedMs;
               this.awardAchievement(player, "galactic_champ");
@@ -926,10 +939,15 @@ export class RaceRoom {
               this.awardAchievement(player, "helmet_hair");
             }
 
-            const anyRivalDnf = Array.from(this.peers.values()).some(
-              (entry) => entry.player.playerId !== player.playerId && entry.player.droppedOut
+            const rivals = startedRacers.filter(
+              (entry) => entry.player.playerId !== player.playerId
             );
-            if (anyRivalDnf) {
+            const allRivalsDnf =
+              rivals.length > 0 &&
+              rivals.every(
+                (entry) => entry.player.droppedOut && entry.player.finishedMs === null
+              );
+            if (allRivalsDnf) {
               this.awardAchievement(player, "last_keen");
             }
           }

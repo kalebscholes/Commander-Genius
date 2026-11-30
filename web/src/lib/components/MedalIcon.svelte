@@ -252,6 +252,30 @@
 			<rect x="5" y="9" width="2" height="1" fill="#55FF55" class="px-f2" />
 			<rect x="8" y="9" width="3" height="1" fill="#0000AA" />
 			<rect x="5" y="11" width="6" height="1" fill="#FFAA00" class="px-flash" />
+		{:else if id === 'iron_keen'}
+			<!-- Steel-plated armored Commander Keen helmet with flashing cyan visor -->
+			<rect x="5" y="3" width="6" height="2" fill="#AAAAAA" />
+			<rect x="4" y="5" width="8" height="5" fill="#AAAAAA" />
+			<rect x="5" y="10" width="6" height="2" fill="#555555" />
+			<rect x="7" y="3" width="2" height="7" fill="#FFFFFF" />
+			<rect x="5" y="7" width="6" height="2" fill="#000020" />
+			<rect x="5" y="7" width="3" height="2" fill="#55FFFF" class="px-f1" />
+			<rect x="8" y="7" width="3" height="2" fill="#55FFFF" class="px-f2" />
+			<rect x="3" y="4" width="1" height="1" fill="#FFFFFF" class="px-f2" />
+			<rect x="12" y="10" width="1" height="1" fill="#55FFFF" class="px-f1" />
+		{:else if id === 'hardcore_hero'}
+			<!-- Blazing EGA crown crest with 2-frame flickering flames -->
+			<rect x="4" y="4" width="2" height="2" fill="#FF5555" class="px-f1" />
+			<rect x="7" y="3" width="2" height="3" fill="#FFFF55" class="px-f1" />
+			<rect x="10" y="4" width="2" height="2" fill="#FF5555" class="px-f1" />
+			<rect x="4" y="3" width="2" height="3" fill="#FFFF55" class="px-f2" />
+			<rect x="7" y="4" width="2" height="2" fill="#FF5555" class="px-f2" />
+			<rect x="10" y="3" width="2" height="3" fill="#FFFF55" class="px-f2" />
+			<rect x="4" y="6" width="8" height="4" fill="#FFAA00" />
+			<rect x="5" y="7" width="2" height="2" fill="#FF5555" />
+			<rect x="9" y="7" width="2" height="2" fill="#FF5555" />
+			<rect x="7" y="7" width="2" height="2" fill="#FFFFFF" class="px-flash" />
+			<rect x="4" y="10" width="8" height="2" fill="#FFFF55" />
 		{:else}
 			<!-- Fallback star -->
 			<rect x="7" y="4" width="2" height="8" fill="#FFFF55" />

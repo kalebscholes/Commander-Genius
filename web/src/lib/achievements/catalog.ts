@@ -19,12 +19,14 @@ export type AchievementId =
 	| 'sugar_rush'
 	| 'high_roller'
 	| 'pogo_express'
+	| 'last_helmet'
 	| 'boing_boing'
 	| 'one_up_wonder'
-	| 'last_helmet'
 	| 'ship_mechanic'
 	| 'galaxy_hopper'
-	| 'by_the_book';
+	| 'by_the_book'
+	| 'iron_keen'
+	| 'hardcore_hero';
 
 export interface AchievementDef {
 	id: AchievementId;
@@ -41,7 +43,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'yorp_chow',
 		name: 'Yorp Chow',
-		description: 'First racer in a match to lose a life',
+		description: 'First racer in a 2+ player match to lose a life',
 		tier: 'meme',
 		category: 'competition',
 		accentHex: '#FF5555',
@@ -50,16 +52,16 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'mars_sprinter',
 		name: 'Mars Sprinter',
-		description: 'First racer in a match to clear a stage',
-		tier: 'gold',
+		description: 'First racer in a 2+ player match to clear a stage',
+		tier: 'bronze',
 		category: 'competition',
-		accentHex: '#FFFF55',
+		accentHex: '#FFAA55',
 		competitionOnly: true
 	},
 	{
 		id: 'galactic_champ',
 		name: 'Galactic Champion',
-		description: 'Finish 1st place in a competitive race',
+		description: 'Finish 1st place in a 2+ player competitive race',
 		tier: 'gold',
 		category: 'competition',
 		accentHex: '#FFFF55',
@@ -68,7 +70,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'helmet_hair',
 		name: 'By a Helmet Hair',
-		description: 'Finish within 10 seconds of the race winner',
+		description: 'Finish within 5 seconds of the winner in a 2+ player race',
 		tier: 'silver',
 		category: 'competition',
 		accentHex: '#55FFFF',
@@ -77,7 +79,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'last_keen',
 		name: 'Last Keen Standing',
-		description: 'Finish a race where at least one rival DNF’d',
+		description: 'Be the sole finisher in a 2+ player race where every rival DNF’d',
 		tier: 'gold',
 		category: 'competition',
 		accentHex: '#55FF55',
@@ -86,7 +88,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'soda_break',
 		name: 'Soda Break',
-		description: 'Pause for 15+ total seconds during a live race',
+		description: 'Pause for 45+ cumulative seconds during a live race',
 		tier: 'meme',
 		category: 'competition',
 		accentHex: '#55FFFF',
@@ -95,7 +97,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'beat_the_clock',
 		name: 'Beat the Clock',
-		description: 'Clear a stage or finish while a Grace Warning is ticking',
+		description: 'Clear a stage or finish with under 60s left on a Grace Warning',
 		tier: 'gold',
 		category: 'competition',
 		accentHex: '#FFAA55',
@@ -106,7 +108,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'trigger_shy',
 		name: 'Trigger Shy',
-		description: 'Clear 3 stages in a row with 0 raygun shots fired',
+		description: 'Clear 3 distinct stages in a row with 0 raygun shots fired',
 		tier: 'gold',
 		category: 'stage',
 		accentHex: '#55FFFF'
@@ -114,7 +116,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'yorp_whisperer',
 		name: 'Yorp Whisperer',
-		description: 'Clear a stage with enemies while defeating 0 enemies',
+		description: 'Clear a stage with 6+ enemies while defeating 0 enemies and 0 deaths',
 		tier: 'silver',
 		category: 'stage',
 		accentHex: '#55FF55'
@@ -122,7 +124,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'mars_sweep',
 		name: 'Full Mars Sweep',
-		description: 'Defeat 100% of enemies in a stage (3+ enemies)',
+		description: 'Defeat 100% of enemies in a stage with 8+ enemies',
 		tier: 'gold',
 		category: 'stage',
 		accentHex: '#FF5555'
@@ -130,7 +132,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'not_a_scratch',
 		name: 'Not a Scratch',
-		description: 'Clear a stage without losing a life (1+ kill or 1,000+ pts)',
+		description: 'Clear 3 distinct stages in a row without losing a life',
 		tier: 'silver',
 		category: 'stage',
 		accentHex: '#55FFFF'
@@ -138,7 +140,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'blaster_happy',
 		name: 'Blaster Enthusiast',
-		description: 'Fire 25+ raygun shots in a single cleared stage',
+		description: 'Fire 40+ raygun shots and defeat 5+ enemies in a cleared stage',
 		tier: 'bronze',
 		category: 'stage',
 		accentHex: '#FF55FF'
@@ -146,15 +148,15 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'sugar_rush',
 		name: 'Sugar Rush',
-		description: 'Collect 15+ bonus items in a single cleared stage',
-		tier: 'bronze',
+		description: 'Collect 25+ bonus items in a single cleared stage',
+		tier: 'silver',
 		category: 'stage',
 		accentHex: '#FF55FF'
 	},
 	{
 		id: 'high_roller',
 		name: 'High Roller',
-		description: 'Collect 5,000+ points in a single cleared stage',
+		description: 'Collect 15,000+ points in a single cleared stage',
 		tier: 'silver',
 		category: 'stage',
 		accentHex: '#FFFF55'
@@ -162,7 +164,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'pogo_express',
 		name: 'Pogo Express',
-		description: 'Clear any stage in under 30 seconds',
+		description: 'Clear a stage (1+ enemy) in under 15 seconds without dying',
 		tier: 'gold',
 		category: 'stage',
 		accentHex: '#FFAA55'
@@ -170,7 +172,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'last_helmet',
 		name: 'Down to One Helmet',
-		description: 'Clear a stage while on your very last life (0 spares)',
+		description: 'Clear a stage (3+ enemies) while on your very last life (0 spares)',
 		tier: 'silver',
 		category: 'stage',
 		accentHex: '#FF5555'
@@ -204,7 +206,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 	{
 		id: 'galaxy_hopper',
 		name: 'Galaxy Hopper',
-		description: 'Clear 5 stages in a single session or run',
+		description: 'Clear 8 unique stages in a single run or session',
 		tier: 'silver',
 		category: 'gameplay',
 		accentHex: '#5555FF'
@@ -216,6 +218,22 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 		tier: 'gold',
 		category: 'gameplay',
 		accentHex: '#FFFF55'
+	},
+	{
+		id: 'iron_keen',
+		name: 'Iron Keen',
+		description: 'Complete a full episode without losing a single life (no save loads)',
+		tier: 'gold',
+		category: 'gameplay',
+		accentHex: '#55FFFF'
+	},
+	{
+		id: 'hardcore_hero',
+		name: 'Hardcore Hero',
+		description: 'Complete a full episode on Hard difficulty or higher (no save loads)',
+		tier: 'gold',
+		category: 'gameplay',
+		accentHex: '#FF5555'
 	}
 ] as const;
 
