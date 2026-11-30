@@ -41,6 +41,8 @@ struct KeenTelemetry
     int32_t  last_level_items_collected;  // +23: Bonus point items collected in last completed level
     int32_t  last_level_shots_fired;      // +24: Raygun shots fired in last completed level
     int32_t  last_level_lives_delta;      // +25: Net lives change in last completed level
+    uint32_t level_complete_seq;          // +26: Increments only when a playable stage (1..16) completes
+    int32_t  last_level_completed_id;     // +27: 1..16 stage ID of last completed level (never cleared by map transitions)
 };
 
 constexpr int MAX_PROJECTED_GHOSTS = 16;

@@ -42,6 +42,8 @@ export interface TelemetrySnapshot {
 	lastLevelItemsCollected: number;
 	lastLevelShotsFired: number;
 	lastLevelLivesDelta: number;
+	levelCompleteSeq: number;
+	lastLevelCompletedId: number;
 }
 
 interface EmscriptenFS {
@@ -556,7 +558,9 @@ export class KeenWasmBridge {
 			lastLevelPointsCollected: i32[base + 22],
 			lastLevelItemsCollected: i32[base + 23],
 			lastLevelShotsFired: i32[base + 24],
-			lastLevelLivesDelta: i32[base + 25]
+			lastLevelLivesDelta: i32[base + 25],
+			levelCompleteSeq: u32[base + 26],
+			lastLevelCompletedId: i32[base + 27]
 		};
 	}
 

@@ -51,7 +51,9 @@ namespace
         0,   // last_level_points_collected
         0,   // last_level_items_collected
         0,   // last_level_shots_fired
-        0    // last_level_lives_delta
+        0,   // last_level_lives_delta
+        0u,  // level_complete_seq
+        -1   // last_level_completed_id
     };
 
     int g_level_stats_level_id = -1;
@@ -1061,6 +1063,8 @@ void notifyLevelCompletedStats(int level_id, int enemies_killed, int total_enemi
     g_telemetry.last_level_items_collected = (g_level_stats_level_id == level_id) ? g_level_items_collected : 0;
     g_telemetry.last_level_shots_fired = (g_level_stats_level_id == level_id) ? g_level_shots_fired : 0;
     g_telemetry.last_level_lives_delta = (g_level_stats_level_id == level_id) ? (final_lives - g_level_start_lives) : 0;
+    g_telemetry.last_level_completed_id = level_id;
+    g_telemetry.level_complete_seq++;
     g_level_stats_level_id = -1;
 }
 

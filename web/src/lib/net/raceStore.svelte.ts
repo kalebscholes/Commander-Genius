@@ -470,6 +470,7 @@ export class RaceStore {
 	private lastCanvas: HTMLCanvasElement | null = null;
 	private lastLevelStartSeq = 0;
 	private lastScoreboardSeq = 0;
+	private lastLevelCompleteSeq = 0;
 	private lastControlsSeq = 0;
 	private lastSaveLoadSeq = 0;
 	private lastWorldMapSeq = 0;
@@ -1251,6 +1252,11 @@ export class RaceStore {
 			}
 
 			this.wasmReady = true;
+			const initSnap = this.bridge.readTelemetry();
+			if (initSnap) {
+				this.lastLevelCompleteSeq = initSnap.levelCompleteSeq;
+				this.lastScoreboardSeq = initSnap.scoreboardSeq;
+			}
 			this.bridge.setGameDifficulty(this.difficulty);
 			this.bridge.setAudioMuted(!this.sfxEnabled);
 			this.syncCompetitiveMenuLock();
@@ -1878,6 +1884,7 @@ export class RaceStore {
 				this.bridge.setGameDifficulty(this.difficulty);
 				this.syncCompetitiveMenuLock();
 				this.podiumDismissed = false;
+				this.dismissStageSummary();
 				this.lastCountdownSec = 0;
 				if (!this.engineStarted && this.hasEpisodeAssets) {
 					this.launchEngine();
@@ -1894,6 +1901,7 @@ export class RaceStore {
 				this.raceStartAt = null;
 				this.rngSeed = null;
 				this.podiumDismissed = false;
+				this.dismissStageSummary();
 				this.lastCountdownSec = 0;
 				this.resetPauseClock();
 				this.clearPeerNotifications();
@@ -1978,6 +1986,20 @@ export class RaceStore {
 					};
 					return updatedPlayer;
 				});
+
+				if (
+					!this.practiceMode &&
+					msg.playerId === this.selfId &&
+					this.activeStageSummary !== null
+				) {
+					const serverSplit = msg.levelSplits[this.activeStageSummary.levelId];
+					if (serverSplit && Number.isFinite(serverSplit.durationMs)) {
+						this.activeStageSummary = {
+							...this.activeStageSummary,
+							splitMs: serverSplit.durationMs
+						};
+					}
+				}
 
 				if (
 					!this.practiceMode &&
@@ -2099,26 +2121,26 @@ export class RaceStore {
 				if (this.trackedStageLevelId !== snap.levelId) {
 					this.trackedStageLevelId = snap.levelId;
 					this.trackedStageEnteredAtMs = Date.now();
-					if (snap.scoreboardSeq === this.lastScoreboardSeq && this.activeStageSummary !== null) {
+					if (snap.levelCompleteSeq === this.lastLevelCompleteSeq && this.activeStageSummary !== null) {
 						this.activeStageSummary = null;
 					}
 				}
 			} else if (!snap.inGameplay || snap.levelId <= 0) {
-				if (snap.scoreboardSeq === this.lastScoreboardSeq) {
+				if (snap.levelCompleteSeq === this.lastLevelCompleteSeq) {
 					this.trackedStageLevelId = -1;
 					this.trackedStageEnteredAtMs = null;
 				}
 			}
 
-			if (snap.scoreboardSeq !== this.lastScoreboardSeq) {
-				this.lastScoreboardSeq = snap.scoreboardSeq;
+			if (snap.levelCompleteSeq !== this.lastLevelCompleteSeq) {
+				this.lastLevelCompleteSeq = snap.levelCompleteSeq;
 				const ep =
 					snap.episode === 1 || snap.episode === 2 || snap.episode === 3
 						? (snap.episode as VorticonEpisode)
 						: this.episode;
 
-				if (snap.lastCompletedLevel > 0) {
-					const completedLvl = snap.lastCompletedLevel;
+				if (snap.lastLevelCompletedId > 0) {
+					const completedLvl = snap.lastLevelCompletedId;
 					const existingSplit = this.selfPlayer?.levelSplits[completedLvl]?.durationMs ?? null;
 					const localElapsed =
 						this.trackedStageLevelId === completedLvl && this.trackedStageEnteredAtMs !== null
@@ -2141,6 +2163,14 @@ export class RaceStore {
 					this.trackedStageLevelId = -1;
 					this.trackedStageEnteredAtMs = null;
 				}
+			}
+
+			if (snap.scoreboardSeq !== this.lastScoreboardSeq) {
+				this.lastScoreboardSeq = snap.scoreboardSeq;
+				const ep =
+					snap.episode === 1 || snap.episode === 2 || snap.episode === 3
+						? (snap.episode as VorticonEpisode)
+						: this.episode;
 
 				if (!this.practiceMode && !this.selfDroppedOut && snap.lastCompletedLevel === 0 && snap.score > 0) {
 					const isGameOver = (snap.itemsMask & (1 << 5)) !== 0;
