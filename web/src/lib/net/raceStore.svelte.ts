@@ -1213,7 +1213,6 @@ export class RaceStore {
 		}
 	}
 
-	private stageSummaryTimer: ReturnType<typeof setTimeout> | null = null;
 	private trackedStageLevelId = -1;
 	private trackedStageEnteredAtMs: number | null = null;
 
@@ -1226,10 +1225,6 @@ export class RaceStore {
 	}
 
 	dismissStageSummary() {
-		if (this.stageSummaryTimer !== null) {
-			clearTimeout(this.stageSummaryTimer);
-			this.stageSummaryTimer = null;
-		}
 		this.activeStageSummary = null;
 	}
 
@@ -2104,6 +2099,9 @@ export class RaceStore {
 				if (this.trackedStageLevelId !== snap.levelId) {
 					this.trackedStageLevelId = snap.levelId;
 					this.trackedStageEnteredAtMs = Date.now();
+					if (snap.scoreboardSeq === this.lastScoreboardSeq && this.activeStageSummary !== null) {
+						this.activeStageSummary = null;
+					}
 				}
 			} else if (!snap.inGameplay || snap.levelId <= 0) {
 				if (snap.scoreboardSeq === this.lastScoreboardSeq) {
@@ -2127,9 +2125,6 @@ export class RaceStore {
 							? Math.max(0, Date.now() - this.trackedStageEnteredAtMs)
 							: null;
 
-					if (this.stageSummaryTimer !== null) {
-						clearTimeout(this.stageSummaryTimer);
-					}
 					this.activeStageSummary = {
 						episode: ep,
 						levelId: completedLvl,
@@ -2144,10 +2139,6 @@ export class RaceStore {
 					};
 					this.trackedStageLevelId = -1;
 					this.trackedStageEnteredAtMs = null;
-					this.stageSummaryTimer = setTimeout(() => {
-						this.activeStageSummary = null;
-						this.stageSummaryTimer = null;
-					}, 7000);
 				}
 
 				if (!this.practiceMode && !this.selfDroppedOut && snap.lastCompletedLevel === 0 && snap.score > 0) {
