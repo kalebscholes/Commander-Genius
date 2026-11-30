@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import type { HighScoreStore } from "./highScores.js";
 import type {
+  AchievementAward,
   ClientMessage,
   GameDifficulty,
   GraceReason,
@@ -16,6 +17,27 @@ import type {
 
 // 5-minute grace window for pace-gap and finisher warnings
 const GRACE_DURATION_MS = 5 * 60 * 1000;
+const PHOTO_FINISH_WINDOW_MS = 10_000;
+const SODA_BREAK_PAUSE_MS = 15_000;
+const MAX_ACHIEVEMENT_STACK = 99;
+
+// Client-reportable stage & gameplay achievements (server-authoritative match awards cannot be spoofed by clients)
+const CLIENT_REPORTABLE_ACHIEVEMENT_IDS = new Set<string>([
+  "trigger_shy",
+  "yorp_whisperer",
+  "mars_sweep",
+  "not_a_scratch",
+  "blaster_happy",
+  "sugar_rush",
+  "high_roller",
+  "pogo_express",
+  "last_helmet",
+  "boing_boing",
+  "one_up_wonder",
+  "ship_mechanic",
+  "galaxy_hopper",
+  "by_the_book",
+]);
 
 // High-contrast 16-color EGA palette swatches for auto-assigned ghost colors
 const EGA_GHOST_SWATCHES: RGBColor[] = [
@@ -130,11 +152,40 @@ export class RaceRoom {
   private status: RaceStatus = "lobby";
   private raceStartAt: number | null = null;
   private rngSeed: number | null = null;
+  private firstDeathAwarded = false;
+  private firstClearAwarded = false;
+  private winnerFinishedMs: number | null = null;
+  private sodaBreakAwardedPeers = new Set<number>();
 
   constructor(
     readonly roomId: string,
     private readonly highScores?: HighScoreStore
   ) {}
+
+  private resetRoundAwardFlags() {
+    this.firstDeathAwarded = false;
+    this.firstClearAwarded = false;
+    this.winnerFinishedMs = null;
+    this.sodaBreakAwardedPeers.clear();
+  }
+
+  private awardAchievement(player: PlayerSnapshot, achievementId: string) {
+    const existing = player.achievements.find((a) => a.id === achievementId);
+    let count = 1;
+    if (existing) {
+      count = Math.min(MAX_ACHIEVEMENT_STACK, existing.count + 1);
+      existing.count = count;
+    } else {
+      player.achievements.push({ id: achievementId, count: 1 });
+    }
+    this.broadcast({
+      type: "achievement_unlocked",
+      playerId: player.playerId,
+      achievementId,
+      count,
+      achievements: player.achievements.map((a): AchievementAward => ({ ...a })),
+    });
+  }
 
   get connectionCount(): number {
     return this.peers.size;
@@ -190,6 +241,7 @@ export class RaceRoom {
   }
 
   private clearAllPeerRunState() {
+    this.resetRoundAwardFlags();
     for (const entry of this.peers.values()) {
       entry.player.ready = false;
       entry.player.levelId = -1;
@@ -209,6 +261,7 @@ export class RaceRoom {
       entry.player.graceReason = null;
       entry.player.droppedOut = false;
       entry.player.dnfReason = null;
+      entry.player.achievements = [];
       entry.activeStageId = 0;
       entry.stageEnteredAt = null;
       entry.stageEnteredScore = 0;
@@ -249,6 +302,7 @@ export class RaceRoom {
       graceReason: null,
       droppedOut: false,
       dnfReason: null,
+      achievements: [],
     };
 
     this.peers.set(connId, {
@@ -432,6 +486,7 @@ export class RaceRoom {
         this.rngSeed = rngSeed;
         this.raceStartAt = now + countdownSeconds * 1000;
         this.status = "countdown";
+        this.resetRoundAwardFlags();
 
         for (const entry of this.peers.values()) {
           entry.player.ready = false;
@@ -456,12 +511,13 @@ export class RaceRoom {
           entry.player.dnfReason = null;
 
           if (this.raceMode === "level_by_level") {
-            // Keep previously completed stages in this session, only clearing target stage if replayed
+            // Keep previously completed stages & earned medals in this session, only clearing target stage if replayed
             const preserved: Record<number, LevelSplit> = { ...entry.player.levelSplits };
             delete preserved[this.startLevel];
             entry.player.levelSplits = preserved;
           } else {
             entry.player.levelSplits = {};
+            entry.player.achievements = [];
           }
 
           entry.activeStageId = this.startLevel >= 1 ? this.startLevel : 0;
@@ -527,6 +583,7 @@ export class RaceRoom {
         player.graceReason = null;
         player.droppedOut = false;
         player.dnfReason = null;
+        player.achievements = [];
 
         peer.activeStageId = this.startLevel >= 1 ? this.startLevel : 0;
         peer.stageEnteredAt = this.startLevel >= 1 ? personalStartAt : null;
@@ -610,6 +667,24 @@ export class RaceRoom {
         break;
       }
 
+      case "unlock_achievement": {
+        if (
+          this.status === "lobby" ||
+          this.raceStartAt === null ||
+          player.droppedOut ||
+          player.runStartAt === null
+        ) {
+          break;
+        }
+        const achievementId =
+          typeof msg.achievementId === "string" ? msg.achievementId.trim() : "";
+        if (!CLIENT_REPORTABLE_ACHIEVEMENT_IDS.has(achievementId)) {
+          break;
+        }
+        this.awardAchievement(player, achievementId);
+        break;
+      }
+
       case "telemetry": {
         // Ignore stale in-flight telemetry once the room has been reset to lobby, player dropped out, or late arrival hasn't entered yet
         if (
@@ -669,11 +744,14 @@ export class RaceRoom {
           peer.isPaused && peer.pauseStartedAt !== null
             ? Math.max(0, now - peer.pauseStartedAt)
             : 0;
-        const elapsedMs = Math.max(0, now - effectiveStartAt - peer.pausedTotalMs - activePauseMs);
+        const totalPausedMs = peer.pausedTotalMs + activePauseMs;
+        const elapsedMs = Math.max(0, now - effectiveStartAt - totalPausedMs);
         const safeScore = Number.isFinite(msg.score)
           ? Math.max(0, Math.round(msg.score))
           : player.score;
         const safeLives = Number.isFinite(msg.lives) ? Math.round(msg.lives) : player.lives;
+        const prevLives = player.lives;
+        const hadActiveGraceWarning = player.graceDeadlineAt !== null;
 
         // Track when a player enters a new stage so we can compute individual level time & score delta
         if (msg.levelId >= 1 && msg.levelId <= 16 && msg.levelId !== peer.activeStageId) {
@@ -808,6 +886,53 @@ export class RaceRoom {
             levelSplits: player.levelSplits,
             finishedMs: player.finishedMs,
           });
+        }
+
+        // --- Server-Authoritative Competitive Match Awards ---
+        if (now >= effectiveStartAt) {
+          // 1. Yorp Chow — first player to lose a life (or game over) in this round
+          if (!this.firstDeathAwarded && (safeLives < prevLives || gameOverJustNow)) {
+            this.firstDeathAwarded = true;
+            this.awardAchievement(player, "yorp_chow");
+          }
+
+          // 2. Mars Sprinter — first player to complete any stage in this round
+          if (!this.firstClearAwarded && newlyCompleted !== 0) {
+            this.firstClearAwarded = true;
+            this.awardAchievement(player, "mars_sprinter");
+          }
+
+          // 3. Soda Break — paused for 15+ cumulative seconds during a live race
+          if (
+            !player.droppedOut &&
+            totalPausedMs >= SODA_BREAK_PAUSE_MS &&
+            !this.sodaBreakAwardedPeers.has(player.playerId)
+          ) {
+            this.sodaBreakAwardedPeers.add(player.playerId);
+            this.awardAchievement(player, "soda_break");
+          }
+
+          // 4. Beat the Clock — cleared a stage or finished while Grace Warning was ticking
+          if (hadActiveGraceWarning && (splitsChanged || finishedJustNow)) {
+            this.awardAchievement(player, "beat_the_clock");
+          }
+
+          // 5-7. Finish Awards (Galactic Champion, By a Helmet Hair, Last Keen Standing)
+          if (finishedJustNow && player.finishedMs !== null) {
+            if (this.winnerFinishedMs === null) {
+              this.winnerFinishedMs = player.finishedMs;
+              this.awardAchievement(player, "galactic_champ");
+            } else if (player.finishedMs - this.winnerFinishedMs <= PHOTO_FINISH_WINDOW_MS) {
+              this.awardAchievement(player, "helmet_hair");
+            }
+
+            const anyRivalDnf = Array.from(this.peers.values()).some(
+              (entry) => entry.player.playerId !== player.playerId && entry.player.droppedOut
+            );
+            if (anyRivalDnf) {
+              this.awardAchievement(player, "last_keen");
+            }
+          }
         }
 
         if (splitsChanged || finishedJustNow || gameOverJustNow) {

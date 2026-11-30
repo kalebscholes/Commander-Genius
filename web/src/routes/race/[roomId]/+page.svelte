@@ -9,6 +9,7 @@
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
+	import AchievementsModal from '#lib/components/AchievementsModal.svelte';
 	import RaceLobby from '#lib/components/RaceLobby.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
 	import OverworldMap from '#lib/components/OverworldMap.svelte';
@@ -17,12 +18,14 @@
 	import DosErrorModal from '#lib/components/DosErrorModal.svelte';
 	import PeerStageNotifications from '#lib/components/PeerStageNotifications.svelte';
 	import DropOutModal from '#lib/components/DropOutModal.svelte';
+	import { achievementsStore } from '#lib/achievements/achievementsStore.svelte';
 
 	let { data }: PageProps = $props();
 
 	const store = new RaceStore();
 	let configOpen = $state(false);
 	let highScoresOpen = $state(false);
+	let achievementsOpen = $state(false);
 	let dropOutModalOpen = $state(false);
 	let allowLeaveNavigation = $state(false);
 
@@ -154,6 +157,8 @@
 	initialEpisode={store.episode}
 />
 
+<AchievementsModal open={achievementsOpen} onClose={() => (achievementsOpen = false)} {store} />
+
 <DropOutModal
 	open={dropOutModalOpen}
 	{store}
@@ -169,6 +174,13 @@
 		<div class="dos-titlebar">
 			<span>RACE ROOM: {roomId} <span class="dos-cursor"></span></span>
 			<div class="topbar-actions">
+				<button
+					type="button"
+					class="dos-btn dos-btn--sm"
+					onclick={() => (achievementsOpen = true)}
+				>
+					[ MEDALS ({achievementsStore.unlockedCount}/{achievementsStore.totalCount}) ]
+				</button>
 				<button type="button" class="dos-btn dos-btn--sm" onclick={() => (highScoresOpen = true)}>
 					[ LEADERBOARD ]
 				</button>
@@ -228,7 +240,8 @@
 	.topbar-actions {
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		flex-wrap: wrap;
+		gap: 8px 10px;
 	}
 
 	.exit-link {

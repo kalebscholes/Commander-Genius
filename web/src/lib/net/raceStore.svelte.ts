@@ -19,7 +19,10 @@ import {
 } from '../wasm/keenBridge';
 import { assetVault } from '../assets/assetVault.svelte';
 import { highScoresStore } from '../scores/highScores.svelte';
+import { achievementsStore } from '../achievements/achievementsStore.svelte';
+import type { AchievementId } from '../achievements/catalog';
 import {
+	createAchievementNotification,
 	createPeerDropOutNotification,
 	createPeerJoinedNotification,
 	detectPeerStageClears,
@@ -489,10 +492,58 @@ export class RaceStore {
 		number,
 		{ exitTimer: ReturnType<typeof setTimeout>; removeTimer: ReturnType<typeof setTimeout> }
 	>();
+	private clearedStageSequence: number[] = [];
+	private sessionStageClearsCount = 0;
+	private prevTeleInGameplay = false;
+	private prevTeleLives = 3;
+	private prevTeleItemsMask = 0;
 
 	constructor() {
 		this.initBrowserControls();
 		highScoresStore.init();
+		achievementsStore.load();
+	}
+
+	private resetAchievementTrackers(opts: { resetSession?: boolean; resetSequence?: boolean } = {}) {
+		this.prevTeleInGameplay = false;
+		this.prevTeleLives = 3;
+		this.prevTeleItemsMask = 0;
+		if (opts.resetSequence) {
+			this.clearedStageSequence = [];
+			this.sessionStageClearsCount = 0;
+		}
+		if (opts.resetSession) {
+			achievementsStore.resetSession();
+		}
+	}
+
+	private triggerLocalAchievement(achievementId: AchievementId) {
+		if (
+			!this.practiceMode &&
+			this.connected &&
+			this.status !== 'lobby' &&
+			!this.selfDroppedOut &&
+			!this.isLateArrivalPending
+		) {
+			// Server validates, increments repeatable match count, and broadcasts `achievement_unlocked` to all peers (including self).
+			this.send({ type: 'unlock_achievement', achievementId });
+			return;
+		}
+
+		// Solo practice / offline mode: record locally, play retro fanfare, and show medal toast.
+		const res = achievementsStore.unlock(achievementId, this.practiceMode ? 'practice' : 'race');
+		if (res.sessionCount > 0) {
+			raceSfx.playAchievementUnlock();
+			this.pushPeerNotification(
+				createAchievementNotification(
+					this.selfId,
+					'YOU',
+					rgbToHex(this.localColor),
+					achievementId,
+					res.sessionCount
+				)
+			);
+		}
 	}
 
 	private initBrowserControls() {
@@ -666,6 +717,7 @@ export class RaceStore {
 		this.raceStartAt = null;
 		this.rngSeed = null;
 		this.resetPauseClock();
+		this.resetAchievementTrackers({ resetSession: true, resetSequence: true });
 		this.syncCompetitiveMenuLock();
 		if (initialEpisode) {
 			this.episode = initialEpisode;
@@ -686,6 +738,7 @@ export class RaceStore {
 		this.dismissStageSummary();
 		this.trackedStageLevelId = -1;
 		this.trackedStageEnteredAtMs = null;
+		this.resetAchievementTrackers({ resetSession: true, resetSequence: true });
 		if (this.telemetryTimer) {
 			clearInterval(this.telemetryTimer);
 			this.telemetryTimer = null;
@@ -797,6 +850,7 @@ export class RaceStore {
 		this.status = 'lobby';
 		this.raceStartAt = null;
 		this.resetPauseClock();
+		this.resetAchievementTrackers({ resetSequence: true });
 		if (this.engineStarted) {
 			this.bridge.launchEpisode(ep);
 		}
@@ -824,6 +878,7 @@ export class RaceStore {
 		this.serverClockOffsetMs = 0;
 		this.raceStartAt = Date.now();
 		this.resetPauseClock();
+		this.resetAchievementTrackers({ resetSequence: clamped === 0 });
 		this.status = 'racing';
 		this.bridge.clearAllGhosts();
 		this.bridge.startRaceAtLevel(0, seed, clamped);
@@ -847,6 +902,7 @@ export class RaceStore {
 		this.status = 'lobby';
 		this.raceStartAt = null;
 		this.resetPauseClock();
+		this.resetAchievementTrackers({ resetSequence: true });
 		this.bridge.resetRaceToLobby();
 		if (this.localTelemetry) {
 			this.localTelemetry = {
@@ -1026,6 +1082,7 @@ export class RaceStore {
 				return false;
 			}
 
+			this.resetAchievementTrackers();
 			const completionPromise = this.waitForSaveLoadCompletion(5000);
 			const queued = this.bridge.loadGameSlot(1);
 			if (!queued) {
@@ -1042,6 +1099,7 @@ export class RaceStore {
 				return false;
 			}
 
+			this.resetAchievementTrackers();
 			this.difficulty = record.difficulty;
 			this.startLevel = record.levelId;
 			this.serverClockOffsetMs = 0;
@@ -1298,6 +1356,14 @@ export class RaceStore {
 			this.pushError('VFS', 'ERR_DISK_READ', msg);
 			throw err;
 		}
+	}
+
+	async loadBundledEpisode1(persist = true) {
+		const result = await assetVault.loadBundledEpisode1(persist);
+		if (this.wasmReady && result.entries.length > 0) {
+			await this.bridge.writeAssetEntries(result.entries, persist);
+		}
+		return result;
 	}
 
 	async clearAssets() {
@@ -1734,6 +1800,7 @@ export class RaceStore {
 				this.status = 'lobby';
 				this.peerWorldPos = {};
 				this.clearPeerNotifications();
+				this.resetAchievementTrackers({ resetSession: true, resetSequence: true });
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
@@ -1748,7 +1815,8 @@ export class RaceStore {
 					finishedMs: null,
 					runStartAt: null,
 					droppedOut: false,
-					dnfReason: null
+					dnfReason: null,
+					achievements: []
 				}));
 				this.syncCompetitiveMenuLock();
 				if (this.engineStarted && this.assetsLoaded[msg.episode]) {
@@ -1763,6 +1831,7 @@ export class RaceStore {
 				this.bridge.setGameDifficulty(msg.difficulty);
 				this.peerWorldPos = {};
 				this.clearPeerNotifications();
+				this.resetAchievementTrackers({ resetSession: true, resetSequence: true });
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
@@ -1777,7 +1846,8 @@ export class RaceStore {
 					finishedMs: null,
 					runStartAt: null,
 					droppedOut: false,
-					dnfReason: null
+					dnfReason: null,
+					achievements: []
 				}));
 				this.syncCompetitiveMenuLock();
 				break;
@@ -1789,6 +1859,7 @@ export class RaceStore {
 				this.status = 'lobby';
 				this.peerWorldPos = {};
 				this.clearPeerNotifications();
+				this.resetAchievementTrackers({ resetSession: true, resetSequence: true });
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
@@ -1803,7 +1874,8 @@ export class RaceStore {
 					finishedMs: null,
 					runStartAt: null,
 					droppedOut: false,
-					dnfReason: null
+					dnfReason: null,
+					achievements: []
 				}));
 				this.syncCompetitiveMenuLock();
 				break;
@@ -1831,6 +1903,7 @@ export class RaceStore {
 				this.status = 'countdown';
 
 				if (msg.isLateJoin) {
+					this.resetAchievementTrackers({ resetSession: true, resetSequence: true });
 					// Preserve all active peers' splits, scores, positions, and ghosts
 					this.players = this.players.map((p) =>
 						p.playerId === this.selfId
@@ -1848,11 +1921,17 @@ export class RaceStore {
 									finishedMs: null,
 									runStartAt: msg.raceStartAt,
 									droppedOut: false,
-									dnfReason: null
+									dnfReason: null,
+									achievements: []
 								}
 							: p
 					);
 				} else {
+					const isFullEpisode = msg.raceMode === 'full_episode';
+					this.resetAchievementTrackers({
+						resetSession: isFullEpisode,
+						resetSequence: isFullEpisode
+					});
 					this.peerWorldPos = {};
 					this.clearPeerNotifications();
 					this.players = this.players.map((p) => {
@@ -1876,7 +1955,8 @@ export class RaceStore {
 							finishedMs: null,
 							runStartAt: msg.raceStartAt,
 							droppedOut: false,
-							dnfReason: null
+							dnfReason: null,
+							achievements: isFullEpisode ? [] : (p.achievements ?? [])
 						};
 					});
 				}
@@ -1905,6 +1985,7 @@ export class RaceStore {
 				this.lastCountdownSec = 0;
 				this.resetPauseClock();
 				this.clearPeerNotifications();
+				this.resetAchievementTrackers({ resetSession: true, resetSequence: true });
 				this.players = this.players.map((p) => ({
 					...p,
 					ready: false,
@@ -1924,7 +2005,8 @@ export class RaceStore {
 					graceDeadlineAt: null,
 					graceReason: null,
 					droppedOut: false,
-					dnfReason: null
+					dnfReason: null,
+					achievements: []
 				}));
 				this.syncCompetitiveMenuLock();
 				this.bridge.resetRaceToLobby();
@@ -2019,6 +2101,36 @@ export class RaceStore {
 						raceSfx.playPeerClear();
 					}
 				}
+				break;
+			}
+
+			case 'achievement_unlocked': {
+				const target = this.players.find((p) => p.playerId === msg.playerId);
+				this.players = this.players.map((p) =>
+					p.playerId === msg.playerId ? { ...p, achievements: msg.achievements } : p
+				);
+
+				const isSelf = msg.playerId === this.selfId;
+				if (isSelf) {
+					achievementsStore.unlock(msg.achievementId, 'race');
+					raceSfx.playAchievementUnlock();
+				}
+
+				const colorHex = target
+					? rgbToHex(target.color)
+					: isSelf
+						? rgbToHex(this.localColor)
+						: '#FFFF55';
+				const playerName = isSelf ? 'YOU' : (target?.name ?? 'RACER');
+				this.pushPeerNotification(
+					createAchievementNotification(
+						msg.playerId,
+						playerName,
+						colorHex,
+						msg.achievementId,
+						msg.count
+					)
+				);
 				break;
 			}
 
@@ -2147,7 +2259,7 @@ export class RaceStore {
 							? Math.max(0, Date.now() - this.trackedStageEnteredAtMs)
 							: null;
 
-					this.activeStageSummary = {
+					const summary = {
 						episode: ep,
 						levelId: completedLvl,
 						enemiesKilled: Math.max(0, snap.lastLevelEnemiesKilled),
@@ -2159,11 +2271,94 @@ export class RaceStore {
 						livesDelta: snap.lastLevelLivesDelta,
 						splitMs: existingSplit ?? localElapsed
 					};
-					console.debug('[CG-STAGE-SUMMARY]', this.activeStageSummary);
+					this.activeStageSummary = summary;
+					console.debug('[CG-STAGE-SUMMARY]', summary);
 					this.trackedStageLevelId = -1;
 					this.trackedStageEnteredAtMs = null;
+
+					// Evaluate client-side Stage Feats & Gameplay Milestones
+					const canEarnStageMedals =
+						this.practiceMode ||
+						(this.status !== 'lobby' && !this.selfDroppedOut && !this.isLateArrivalPending);
+
+					if (canEarnStageMedals) {
+						if (summary.shotsFired === 0) {
+							this.triggerLocalAchievement('trigger_shy');
+						}
+						if (summary.totalEnemies > 0 && summary.enemiesKilled === 0) {
+							this.triggerLocalAchievement('yorp_whisperer');
+						}
+						if (summary.totalEnemies >= 3 && summary.enemiesKilled === summary.totalEnemies) {
+							this.triggerLocalAchievement('mars_sweep');
+						}
+						if (
+							summary.livesDelta >= 0 &&
+							(summary.enemiesKilled >= 1 || summary.pointsCollected >= 1000)
+						) {
+							this.triggerLocalAchievement('not_a_scratch');
+						}
+						if (summary.shotsFired >= 25) {
+							this.triggerLocalAchievement('blaster_happy');
+						}
+						if (summary.itemsCollected >= 15) {
+							this.triggerLocalAchievement('sugar_rush');
+						}
+						if (summary.pointsCollected >= 5000) {
+							this.triggerLocalAchievement('high_roller');
+						}
+						if (summary.splitMs !== null && summary.splitMs > 0 && summary.splitMs < 30_000) {
+							this.triggerLocalAchievement('pogo_express');
+						}
+						if (summary.lives === 0) {
+							this.triggerLocalAchievement('last_helmet');
+						}
+
+						this.sessionStageClearsCount += 1;
+						if (this.sessionStageClearsCount % 5 === 0) {
+							this.triggerLocalAchievement('galaxy_hopper');
+						}
+
+						if (
+							completedLvl >= 1 &&
+							completedLvl <= 16 &&
+							!this.clearedStageSequence.includes(completedLvl)
+						) {
+							this.clearedStageSequence.push(completedLvl);
+							if (
+								this.clearedStageSequence.length === 16 &&
+								this.clearedStageSequence.every((lvl, idx) => lvl === idx + 1)
+							) {
+								this.triggerLocalAchievement('by_the_book');
+							}
+						}
+					}
 				}
 			}
+
+			// Evaluate live-telemetry transition achievements (only while continuously in gameplay)
+			const canEarnLiveMedals =
+				this.practiceMode ||
+				(this.status !== 'lobby' && !this.selfDroppedOut && !this.isLateArrivalPending);
+			if (canEarnLiveMedals && this.prevTeleInGameplay && snap.inGameplay) {
+				const liveEp =
+					snap.episode === 1 || snap.episode === 2 || snap.episode === 3
+						? (snap.episode as VorticonEpisode)
+						: this.episode;
+				if (snap.lives > this.prevTeleLives) {
+					this.triggerLocalAchievement('one_up_wonder');
+				}
+				if (liveEp === 1) {
+					if ((this.prevTeleItemsMask & (1 << 6)) === 0 && (snap.itemsMask & (1 << 6)) !== 0) {
+						this.triggerLocalAchievement('boing_boing');
+					}
+					if ((this.prevTeleItemsMask & 0x0f) !== 0x0f && (snap.itemsMask & 0x0f) === 0x0f) {
+						this.triggerLocalAchievement('ship_mechanic');
+					}
+				}
+			}
+			this.prevTeleInGameplay = snap.inGameplay;
+			this.prevTeleLives = snap.lives;
+			this.prevTeleItemsMask = snap.itemsMask;
 
 			if (snap.scoreboardSeq !== this.lastScoreboardSeq) {
 				this.lastScoreboardSeq = snap.scoreboardSeq;

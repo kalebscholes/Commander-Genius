@@ -9,12 +9,15 @@
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
+	import AchievementsModal from '#lib/components/AchievementsModal.svelte';
+	import { achievementsStore } from '#lib/achievements/achievementsStore.svelte';
 
 	let callsignInput = $state('');
 	let roomInput = $state('');
 	let selectedEpisode = $state<VorticonEpisode>(1);
 	let configOpen = $state(false);
 	let highScoresOpen = $state(false);
+	let achievementsOpen = $state(false);
 
 	const canCreateSelected = $derived(assetVault.assetsLoaded[selectedEpisode]);
 
@@ -40,6 +43,7 @@
 	onMount(() => {
 		void assetVault.init();
 		void saveStateVault.init();
+		achievementsStore.load();
 		try {
 			const stored = window.localStorage.getItem(CALLSIGN_STORAGE_KEY);
 			if (stored) {
@@ -130,11 +134,20 @@
 	initialEpisode={selectedEpisode}
 />
 
+<AchievementsModal open={achievementsOpen} onClose={() => (achievementsOpen = false)} />
+
 <main class="boot-shell">
 	<div class="dos-window boot-card">
 		<div class="dos-titlebar">
 			<span>COMMANDER KEEN — GHOST RACE</span>
 			<div class="titlebar-right">
+				<button
+					type="button"
+					class="dos-btn dos-btn--sm"
+					onclick={() => (achievementsOpen = true)}
+				>
+					[ MEDALS ({achievementsStore.unlockedCount}/{achievementsStore.totalCount}) ]
+				</button>
 				<button
 					type="button"
 					class="dos-btn dos-btn--sm"

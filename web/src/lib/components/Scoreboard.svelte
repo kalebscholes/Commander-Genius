@@ -3,6 +3,8 @@
 	import type { RaceStore } from '../net/raceStore.svelte';
 	import type { LevelSplit, PlayerSnapshot } from '../net/protocol';
 	import { EP2_CITY_LEVELS, formatLevelName, formatRaceClock, rgbToHex } from '../theme/ega';
+	import { getAchievementDef } from '../achievements/catalog';
+	import MedalIcon from './MedalIcon.svelte';
 
 	interface Props {
 		store: RaceStore;
@@ -284,35 +286,50 @@
 								{/if}
 							</td>
 							<td class="racer-cell">
-								<span style="color: {hex}">[■]</span>
-								<span class="ega-text-white">{p.name}</span>
-								{#if isSelf}
-									<span class="you-tag">(YOU)</span>
-								{/if}
-								{#if isDnf}
-									<span class="dnf-badge">[DNF]</span>
-								{:else}
-									<span class="lives-tag">x{Math.max(0, p.lives)}</span>
-									{#if isPlayerPaused}
-										<span class="paused-tag">[PAUSED]</span>
+								<div class="racer-line">
+									<span style="color: {hex}">[■]</span>
+									<span class="ega-text-white">{p.name}</span>
+									{#if isSelf}
+										<span class="you-tag">(YOU)</span>
 									{/if}
-									{#if graceRemainingMs !== null}
-										<span
-											class="warn-tag"
-											title={p.graceReason === 'finisher'
-												? 'Finisher grace timer active'
-												: `${store.paceGapStages}+ stages behind the pack`}
-										>
-											[WARN {formatGraceCountdown(graceRemainingMs)}]
-										</span>
+									{#if isDnf}
+										<span class="dnf-badge">[DNF]</span>
+									{:else}
+										<span class="lives-tag">x{Math.max(0, p.lives)}</span>
+										{#if isPlayerPaused}
+											<span class="paused-tag">[PAUSED]</span>
+										{/if}
+										{#if graceRemainingMs !== null}
+											<span
+												class="warn-tag"
+												title={p.graceReason === 'finisher'
+													? 'Finisher grace timer active'
+													: `${store.paceGapStages}+ stages behind the pack`}
+											>
+												[WARN {formatGraceCountdown(graceRemainingMs)}]
+											</span>
+										{/if}
 									{/if}
-								{/if}
-								{#if celebration && !isDnf}
-									{#key celebration.seq}
-										<span class="stage-clear-badge" aria-live="polite">
-											★ S{String(celebration.level).padStart(2, '0')} CLEAR!
-										</span>
-									{/key}
+									{#if celebration && !isDnf}
+										{#key celebration.seq}
+											<span class="stage-clear-badge" aria-live="polite">
+												★ S{String(celebration.level).padStart(2, '0')} CLEAR!
+											</span>
+										{/key}
+									{/if}
+								</div>
+								{#if (p.achievements?.length ?? 0) > 0}
+									{@const awards = p.achievements ?? []}
+									<div class="racer-medals" aria-label="Medals earned">
+										{#each awards.slice(0, 8) as award (award.id)}
+											<MedalIcon id={award.id} count={award.count} size={16} />
+										{/each}
+										{#if awards.length > 8}
+											<span class="medal-overflow" title="{awards.length - 8} more medals">
+												+{awards.length - 8}
+											</span>
+										{/if}
+									</div>
 								{/if}
 							</td>
 							<td class="num">
@@ -392,6 +409,30 @@
 														MORTIMER: {(p.completedMask & (1 << 16)) !== 0 ? 'DEFEATED' : 'ALIVE'}
 													</span>
 												{/if}
+											</div>
+										{/if}
+
+										{#if (p.achievements?.length ?? 0) > 0}
+											{@const awards = p.achievements ?? []}
+											<div class="details-medals">
+												<span class="obj-label">MEDALS:</span>
+												<div class="details-medal-chips">
+													{#each awards as award (award.id)}
+														{@const def = getAchievementDef(award.id)}
+														<span
+															class="details-medal-chip"
+															title={def ? `${def.name} — ${def.description}` : award.id}
+														>
+															<MedalIcon id={award.id} count={award.count} size={18} />
+															<span class="details-medal-name">
+																{def?.name ?? award.id}
+																{#if award.count > 1}
+																	<span class="ega-text-yellow">×{award.count}</span>
+																{/if}
+															</span>
+														</span>
+													{/each}
+												</div>
 											</div>
 										{/if}
 
@@ -669,6 +710,33 @@
 
 	.racer-cell {
 		white-space: nowrap;
+		vertical-align: top;
+	}
+
+	.racer-line {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 2px;
+	}
+
+	.racer-medals {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 3px;
+		margin-top: 3px;
+		padding-left: 20px;
+	}
+
+	.medal-overflow {
+		font-size: 10px;
+		font-weight: 700;
+		color: var(--ega-yellow);
+		background-color: var(--ega-black);
+		border: 1px solid var(--ega-dgrey);
+		padding: 0 3px;
+		line-height: 1.3;
 	}
 
 	.you-tag {
@@ -854,6 +922,40 @@
 		color: var(--ega-black);
 		background-color: var(--ega-yellow);
 		border-color: var(--ega-white);
+	}
+
+	.details-medals {
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		padding: 5px 0 6px;
+		margin-bottom: 4px;
+		border-bottom: 1px dashed var(--ega-dgrey);
+		font-size: 11px;
+	}
+
+	.details-medal-chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 5px;
+	}
+
+	.details-medal-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 2px 6px 2px 3px;
+		background-color: #0b1024;
+		border: 1px solid var(--ega-dgrey);
+		color: var(--ega-white);
+		font-size: 10px;
+	}
+
+	.details-medal-name {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		font-weight: 700;
 	}
 
 	.details-empty {

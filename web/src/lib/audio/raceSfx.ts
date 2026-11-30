@@ -74,6 +74,12 @@ class RaceSfxEngine {
 		this.tone(659.25, 0.11, 0, 0.055);
 		this.tone(440, 0.16, 0.12, 0.055);
 	}
+
+	playAchievementUnlock() {
+		this.tone(587.33, 0.06, 0, 0.045);
+		this.tone(880, 0.06, 0.06, 0.05);
+		this.tone(1174.66, 0.14, 0.12, 0.055);
+	}
 }
 
 export const raceSfx = new RaceSfxEngine();

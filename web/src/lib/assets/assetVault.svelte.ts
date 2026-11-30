@@ -16,6 +16,12 @@ const VAULT_STORE = 'files';
 const LEGACY_IDBFS_DB = '/keen';
 const LEGACY_IDBFS_STORE = 'FILE_DATA';
 
+export const BUNDLED_KEEN1_URL = '/games/keen1.zip';
+
+function isZipBuffer(bytes: Uint8Array): boolean {
+	return bytes.byteLength >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+}
+
 interface StoredAssetRecord {
 	key: string;
 	episode: VorticonEpisode;
@@ -184,6 +190,8 @@ async function clearLegacyIdbfsGameFiles(): Promise<void> {
 class AssetVault {
 	initialized = $state(false);
 	assetsLoaded = $state<DetectedEpisodes>({ 1: false, 2: false, 3: false });
+	bundledEp1Available = $state<boolean | null>(null);
+	bundledEp1Loading = $state(false);
 
 	readonly loadedEpisodes = $derived(
 		([1, 2, 3] as VorticonEpisode[]).filter((ep) => this.assetsLoaded[ep])
@@ -193,11 +201,83 @@ class AssetVault {
 
 	private files = new Map<string, AssetFileEntry>();
 	private initPromise: Promise<DetectedEpisodes> | null = null;
+	private bundledEp1Promise: Promise<{
+		loaded: boolean;
+		written: number;
+		entries: AssetFileEntry[];
+	}> | null = null;
 
 	private refreshDetected(): DetectedEpisodes {
 		const detected = computeDetectedEpisodes(this.files.keys());
 		this.assetsLoaded = detected;
 		return detected;
+	}
+
+	async loadBundledEpisode1(
+		persist = true
+	): Promise<{ loaded: boolean; written: number; entries: AssetFileEntry[] }> {
+		if (typeof window === 'undefined' || typeof fetch !== 'function') {
+			return { loaded: false, written: 0, entries: [] };
+		}
+		if (this.bundledEp1Promise) {
+			return this.bundledEp1Promise;
+		}
+
+		this.bundledEp1Loading = true;
+		this.bundledEp1Promise = (async () => {
+			try {
+				const res = await fetch(BUNDLED_KEEN1_URL, { cache: 'default' });
+				if (!res.ok) {
+					this.bundledEp1Available = false;
+					return { loaded: false, written: 0, entries: [] };
+				}
+
+				const bytes = new Uint8Array(await res.arrayBuffer());
+				if (!isZipBuffer(bytes)) {
+					this.bundledEp1Available = false;
+					return { loaded: false, written: 0, entries: [] };
+				}
+
+				const entries = extractAssetEntries([{ name: 'keen1.zip', bytes }]).filter(
+					(e) => e.episode === 1
+				);
+				if (entries.length === 0) {
+					this.bundledEp1Available = false;
+					return { loaded: false, written: 0, entries: [] };
+				}
+
+				const ep1Detected = computeDetectedEpisodes(
+					entries.map((e) => makeAssetKey(e.episode, e.filename))
+				);
+				if (!ep1Detected[1]) {
+					this.bundledEp1Available = false;
+					return { loaded: false, written: 0, entries: [] };
+				}
+
+				const records: StoredAssetRecord[] = [];
+				for (const entry of entries) {
+					const key = makeAssetKey(entry.episode, entry.filename);
+					this.files.set(key, entry);
+					records.push({ key, ...entry });
+				}
+
+				if (persist && records.length > 0) {
+					await putVaultRecords(records).catch(() => {});
+				}
+
+				this.bundledEp1Available = true;
+				this.refreshDetected();
+				return { loaded: true, written: entries.length, entries };
+			} catch {
+				// Network / unzip failure: fall back silently to manual dropzone
+				return { loaded: false, written: 0, entries: [] };
+			} finally {
+				this.bundledEp1Loading = false;
+				this.bundledEp1Promise = null;
+			}
+		})();
+
+		return this.bundledEp1Promise;
 	}
 
 	async init(): Promise<DetectedEpisodes> {
@@ -239,6 +319,12 @@ class AssetVault {
 				}
 			} catch {
 				// IndexedDB unavailable (private browsing / restricted storage); keep in-memory store
+			}
+
+			// Auto-load bundled Episode 1 shareware (/games/keen1.zip) if not already cached locally
+			const preDetected = computeDetectedEpisodes(this.files.keys());
+			if (!preDetected[1]) {
+				await this.loadBundledEpisode1(true);
 			}
 
 			this.initialized = true;

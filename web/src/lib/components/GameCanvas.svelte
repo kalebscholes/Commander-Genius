@@ -6,6 +6,7 @@
 	import { computeHighScoreRating } from '../scores/ranking';
 	import { formatLevelName, formatRaceClock, rgbToHex } from '../theme/ega';
 	import GhostOverlay from './GhostOverlay.svelte';
+	import MedalIcon from './MedalIcon.svelte';
 
 	interface Props {
 		store: RaceStore;
@@ -529,11 +530,24 @@
 														<span>{idx + 1}</span>
 													{/if}
 												</td>
-												<td class="podium-racer">
-													<span style="color: {rgbToHex(p.color)}">[■]</span>
-													<span class="ega-text-white">{p.name}</span>
-													{#if isSelf}
-														<span class="ega-text-cyan">(YOU)</span>
+												<td class="podium-racer-cell">
+													<div class="podium-racer">
+														<span style="color: {rgbToHex(p.color)}">[■]</span>
+														<span class="ega-text-white">{p.name}</span>
+														{#if isSelf}
+															<span class="ega-text-cyan">(YOU)</span>
+														{/if}
+													</div>
+													{#if (p.achievements?.length ?? 0) > 0}
+														{@const awards = p.achievements ?? []}
+														<div class="podium-medals" aria-label="Medals earned">
+															{#each awards.slice(0, 8) as award (award.id)}
+																<MedalIcon id={award.id} count={award.count} size={16} />
+															{/each}
+															{#if awards.length > 8}
+																<span class="podium-medal-more">+{awards.length - 8}</span>
+															{/if}
+														</div>
 													{/if}
 												</td>
 												<td class="num">
@@ -989,10 +1003,34 @@
 		font-variant-numeric: tabular-nums;
 	}
 
+	.podium-racer-cell {
+		white-space: nowrap;
+		vertical-align: top;
+	}
+
 	.podium-racer {
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
+	}
+
+	.podium-medals {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 3px;
+		margin-top: 3px;
+		padding-left: 20px;
+	}
+
+	.podium-medal-more {
+		font-size: 10px;
+		font-weight: 700;
+		color: var(--ega-yellow);
+		background-color: var(--ega-black);
+		border: 1px solid var(--ega-dgrey);
+		padding: 0 3px;
+		line-height: 1.3;
 	}
 
 	.podium-self td {

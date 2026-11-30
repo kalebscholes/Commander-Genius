@@ -9,6 +9,7 @@
 		rgbToHex
 	} from '../theme/ega';
 	import type { RGBColor, VorticonEpisode } from '../net/protocol';
+	import MedalIcon from './MedalIcon.svelte';
 
 	interface Props {
 		store: RaceStore;
@@ -399,16 +400,29 @@
 				{@const hex = rgbToHex(p.color)}
 				{@const isJoiningLate = isRaceInProgress && !p.droppedOut && (p.runStartAt ?? null) === null}
 				<div class="roster-row">
-					<span class="badge-name">
-						<span style="color: {hex}">[■]</span>
-						<span class="ega-text-white">{p.name}</span>
-						{#if p.playerId === store.hostId}
-							<span class="ega-text-yellow">[HOST]</span>
+					<div class="roster-identity">
+						<span class="badge-name">
+							<span style="color: {hex}">[■]</span>
+							<span class="ega-text-white">{p.name}</span>
+							{#if p.playerId === store.hostId}
+								<span class="ega-text-yellow">[HOST]</span>
+							{/if}
+							{#if p.playerId === store.selfId}
+								<span class="ega-text-cyan">(YOU)</span>
+							{/if}
+						</span>
+						{#if (p.achievements?.length ?? 0) > 0}
+							{@const awards = p.achievements ?? []}
+							<div class="roster-medals" aria-label="Medals earned">
+								{#each awards.slice(0, 8) as award (award.id)}
+									<MedalIcon id={award.id} count={award.count} size={16} />
+								{/each}
+								{#if awards.length > 8}
+									<span class="medal-overflow">+{awards.length - 8}</span>
+								{/if}
+							</div>
 						{/if}
-						{#if p.playerId === store.selfId}
-							<span class="ega-text-cyan">(YOU)</span>
-						{/if}
-					</span>
+					</div>
 					<span
 						class={p.droppedOut
 							? 'ega-text-red'
@@ -686,13 +700,40 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
+		gap: 8px;
 		font-size: 13px;
+	}
+
+	.roster-identity {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		min-width: 0;
 	}
 
 	.badge-name {
 		display: inline-flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 6px;
+	}
+
+	.roster-medals {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 3px;
+		padding-left: 22px;
+	}
+
+	.medal-overflow {
+		font-size: 10px;
+		font-weight: 700;
+		color: var(--ega-yellow);
+		background-color: var(--ega-black);
+		border: 1px solid var(--ega-dgrey);
+		padding: 0 3px;
+		line-height: 1.3;
 	}
 
 	.lobby-actions {

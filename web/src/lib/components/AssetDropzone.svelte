@@ -71,6 +71,21 @@
 		errorMsg = null;
 		warningMsgs = [];
 	}
+
+	async function handleLoadBundledEp1() {
+		errorMsg = null;
+		warningMsgs = [];
+		statusMsg = 'LOADING BUNDLED KEEN 1 SHAREWARE...';
+		const res = store
+			? await store.loadBundledEpisode1(persistToStorage)
+			: await assetVault.loadBundledEpisode1(persistToStorage);
+		if (res.loaded) {
+			statusMsg = `LOADED EPISODE 1 (${res.written} FILES) — READY TO PLAY!`;
+		} else {
+			statusMsg = null;
+			errorMsg = 'BUNDLED KEEN 1 ARCHIVE NOT FOUND AT /games/keen1.zip.';
+		}
+	}
 </script>
 
 <section class="dos-window" class:dos-window--dark={compact}>
@@ -135,6 +150,16 @@
 			</label>
 
 			<div class="btn-group">
+				{#if !assetVault.assetsLoaded[1] && assetVault.bundledEp1Available !== false}
+					<button
+						type="button"
+						class="dos-btn dos-btn--sm dos-btn--primary"
+						disabled={assetVault.bundledEp1Loading}
+						onclick={handleLoadBundledEp1}
+					>
+						{assetVault.bundledEp1Loading ? '[ LOADING EP1... ]' : '[ LOAD KEEN 1 SHAREWARE ]'}
+					</button>
+				{/if}
 				<button
 					type="button"
 					class="dos-btn dos-btn--sm"

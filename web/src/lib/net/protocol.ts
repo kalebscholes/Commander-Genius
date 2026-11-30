@@ -27,6 +27,11 @@ export interface HighScoreEntry {
 	rating?: number;
 }
 
+export interface AchievementAward {
+	id: string;
+	count: number;
+}
+
 export interface LevelSplit {
 	timeMs: number;
 	durationMs: number;
@@ -58,6 +63,7 @@ export interface PlayerSnapshot {
 	graceReason?: GraceReason | null;
 	droppedOut?: boolean;
 	dnfReason?: DnfReason | null;
+	achievements?: AchievementAward[];
 }
 
 export type ClientMessage =
@@ -112,6 +118,10 @@ export type ClientMessage =
 	  }
 	| {
 			type: 'drop_out';
+	  }
+	| {
+			type: 'unlock_achievement';
+			achievementId: string;
 	  }
 	| {
 			type: 'telemetry';
@@ -224,6 +234,13 @@ export type ServerMessage =
 			type: 'highscores_updated';
 			episode: VorticonEpisode;
 			entries: HighScoreEntry[];
+	  }
+	| {
+			type: 'achievement_unlocked';
+			playerId: number;
+			achievementId: string;
+			count: number;
+			achievements: AchievementAward[];
 	  }
 	| {
 			type: 'error';

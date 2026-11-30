@@ -6,10 +6,20 @@ export interface PeerStageNotification {
 	playerId: number;
 	playerName: string;
 	colorHex: string;
-	kind: 'stage' | 'episode' | 'dropout' | 'gameover' | 'grace_timeout' | 'left' | 'joined';
-	levelId: number; // 1..16 for stage clears, 0 for episode finish or drop-out/gameover/timeout/leave/joined
+	kind:
+		| 'stage'
+		| 'episode'
+		| 'dropout'
+		| 'gameover'
+		| 'grace_timeout'
+		| 'left'
+		| 'joined'
+		| 'achievement';
+	levelId: number; // 1..16 for stage clears, 0 for episode finish or drop-out/gameover/timeout/leave/joined/achievement
 	splitTimeMs: number | null;
 	scoreDelta: number | null;
+	achievementId?: string;
+	achievementCount?: number;
 	createdAt: number;
 	exiting: boolean;
 }
@@ -18,6 +28,26 @@ export type NewPeerStageNotification = Omit<
 	PeerStageNotification,
 	'id' | 'createdAt' | 'exiting'
 >;
+
+export function createAchievementNotification(
+	playerId: number,
+	playerName: string,
+	colorHex: string,
+	achievementId: string,
+	achievementCount = 1
+): NewPeerStageNotification {
+	return {
+		playerId,
+		playerName,
+		colorHex,
+		kind: 'achievement',
+		levelId: 0,
+		splitTimeMs: null,
+		scoreDelta: null,
+		achievementId,
+		achievementCount
+	};
+}
 
 export function createPeerDropOutNotification(
 	player: PlayerSnapshot,

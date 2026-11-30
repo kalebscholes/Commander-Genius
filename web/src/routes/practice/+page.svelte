@@ -6,15 +6,21 @@
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
+	import AchievementsModal from '#lib/components/AchievementsModal.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
 	import OverworldMap from '#lib/components/OverworldMap.svelte';
 	import PracticeControls from '#lib/components/PracticeControls.svelte';
 	import SaveStatesPanel from '#lib/components/SaveStatesPanel.svelte';
 	import DosErrorModal from '#lib/components/DosErrorModal.svelte';
+	import PeerStageNotifications from '#lib/components/PeerStageNotifications.svelte';
+	import MedalIcon from '#lib/components/MedalIcon.svelte';
+	import { achievementsStore } from '#lib/achievements/achievementsStore.svelte';
+	import { getAchievementDef } from '#lib/achievements/catalog';
 
 	const store = new RaceStore();
 	let configOpen = $state(false);
 	let highScoresOpen = $state(false);
+	let achievementsOpen = $state(false);
 
 	onMount(() => {
 		const epParam = Number(page.url.searchParams.get('ep'));
@@ -56,6 +62,10 @@
 	initialEpisode={store.episode}
 />
 
+<AchievementsModal open={achievementsOpen} onClose={() => (achievementsOpen = false)} {store} />
+
+<PeerStageNotifications {store} />
+
 <div class="practice-shell">
 	<header class="dos-window topbar">
 		<div class="dos-titlebar">
@@ -65,6 +75,13 @@
 			</span>
 			<div class="topbar-actions">
 				<span class="practice-pill">SOLO OFFLINE</span>
+				<button
+					type="button"
+					class="dos-btn dos-btn--sm"
+					onclick={() => (achievementsOpen = true)}
+				>
+					[ MEDALS ({achievementsStore.unlockedCount}/{achievementsStore.totalCount}) ]
+				</button>
 				<button type="button" class="dos-btn dos-btn--sm" onclick={() => (highScoresOpen = true)}>
 					[ LEADERBOARD ]
 				</button>
@@ -88,6 +105,43 @@
 
 		<div class="side-col">
 			<PracticeControls {store} />
+			<section class="dos-window session-medals-panel">
+				<div class="dos-titlebar">
+					<span>SESSION MEDALS ({achievementsStore.sessionAwards.length})</span>
+					<button
+						type="button"
+						class="dos-btn dos-btn--sm"
+						onclick={() => (achievementsOpen = true)}
+					>
+						[ TROPHY CASE {achievementsStore.unlockedCount}/{achievementsStore.totalCount} ]
+					</button>
+				</div>
+				<div class="dos-body session-medals-body">
+					{#if achievementsStore.sessionAwards.length === 0}
+						<div class="session-medals-empty">
+							CLEAR STAGES OR PULL OFF TRICKS TO EARN ANIMATED MEDALS THIS SESSION!
+						</div>
+					{:else}
+						<div class="session-medals-grid">
+							{#each achievementsStore.sessionAwards as award (award.id)}
+								{@const def = getAchievementDef(award.id)}
+								<div
+									class="session-medal-chip"
+									title={def ? `${def.name} — ${def.description}` : award.id}
+								>
+									<MedalIcon id={award.id} count={award.count} size={22} />
+									<span class="session-medal-label">
+										{def?.name ?? award.id}
+										{#if award.count > 1}
+											<span class="ega-text-yellow">×{award.count}</span>
+										{/if}
+									</span>
+								</div>
+							{/each}
+						</div>
+					{/if}
+				</div>
+			</section>
 			<SaveStatesPanel {store} />
 			<OverworldMap {store} />
 		</div>
@@ -152,6 +206,41 @@
 	.main-col--fullscreen {
 		position: static;
 		z-index: auto;
+	}
+
+	.session-medals-body {
+		padding: 8px 10px;
+	}
+
+	.session-medals-empty {
+		font-size: 11px;
+		color: var(--ega-lgrey);
+		text-align: center;
+		padding: 4px 2px;
+	}
+
+	.session-medals-grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.session-medal-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 3px 7px 3px 4px;
+		background-color: var(--ega-black);
+		border: 1px solid var(--ega-dgrey);
+		font-size: 11px;
+		color: var(--ega-white);
+	}
+
+	.session-medal-label {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		font-weight: 700;
 	}
 
 	@media (max-width: 980px) {

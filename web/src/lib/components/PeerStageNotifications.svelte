@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { getAchievementDef } from '../achievements/catalog';
 	import type { RaceStore } from '../net/raceStore.svelte';
 	import { EPISODE_META, formatLevelName, formatRaceClock } from '../theme/ega';
+	import MedalIcon from './MedalIcon.svelte';
 
 	interface Props {
 		store: RaceStore;
@@ -9,7 +11,7 @@
 	let { store }: Props = $props();
 </script>
 
-{#if !store.practiceMode && store.peerNotifications.length > 0}
+{#if store.peerNotifications.length > 0}
 	<div
 		class="notif-stack"
 		class:notif-stack--fullscreen={store.isFullscreen}
@@ -17,9 +19,11 @@
 		aria-atomic="false"
 	>
 		{#each store.peerNotifications as item (item.id)}
+			{@const achDef = item.kind === 'achievement' && item.achievementId ? getAchievementDef(item.achievementId) : undefined}
 			<div
 				class="notif-card"
 				class:notif-card--episode={item.kind === 'episode'}
+				class:notif-card--achievement={item.kind === 'achievement'}
 				class:notif-card--dropout={item.kind === 'dropout' || item.kind === 'gameover' || item.kind === 'grace_timeout' || item.kind === 'left'}
 				class:notif-card--joined={item.kind === 'joined'}
 				class:notif-card--exiting={item.exiting}
@@ -28,44 +32,64 @@
 				<div class="notif-accent"></div>
 				<div class="notif-body">
 					<div class="notif-top">
-						<svg
-							class="ghost-icon"
-							width="12"
-							height="12"
-							viewBox="0 0 12 12"
-							shape-rendering="crispEdges"
-							aria-hidden="true"
-						>
-							<path
-								d="M3 1h6v1h1v1h1v7h-1v-1h-1v1h-2v-1h-2v1h-2v-1h-1v1h-1v-7h1v-1h1z"
-								fill={item.colorHex}
+						{#if item.kind === 'achievement' && item.achievementId}
+							<MedalIcon
+								id={item.achievementId}
+								count={item.achievementCount ?? 1}
+								size={20}
+								showTooltip={false}
 							/>
-							<rect x="3" y="4" width="2" height="2" fill="#000000" />
-							<rect x="7" y="4" width="2" height="2" fill="#000000" />
-						</svg>
-						<span class="peer-name">{item.playerName}</span>
-						{#if item.kind === 'episode'}
-							<span class="action-tag action-tag--ep">
-								★ FINISHED {EPISODE_META[store.episode].code}!
+							<span class="peer-name">{item.playerName}</span>
+							<span class="action-tag action-tag--ach">
+								MEDAL: {(achDef?.name ?? item.achievementId).toUpperCase()}
+								{#if (item.achievementCount ?? 1) > 1}
+									(×{item.achievementCount})
+								{/if}
 							</span>
-						{:else if item.kind === 'gameover'}
-							<span class="action-tag action-tag--drop">LOST ALL LIVES (DNF)</span>
-						{:else if item.kind === 'grace_timeout'}
-							<span class="action-tag action-tag--drop">TIMED OUT (DNF)</span>
-						{:else if item.kind === 'dropout'}
-							<span class="action-tag action-tag--drop">DROPPED OUT (DNF)</span>
-						{:else if item.kind === 'left'}
-							<span class="action-tag action-tag--drop">LEFT THE RACE</span>
-						{:else if item.kind === 'joined'}
-							<span class="action-tag action-tag--joined">JOINED THE RACE</span>
 						{:else}
-							<span class="action-tag">
-								CLEARED {formatLevelName(store.episode, item.levelId)}
-							</span>
+							<svg
+								class="ghost-icon"
+								width="12"
+								height="12"
+								viewBox="0 0 12 12"
+								shape-rendering="crispEdges"
+								aria-hidden="true"
+							>
+								<path
+									d="M3 1h6v1h1v1h1v7h-1v-1h-1v1h-2v-1h-2v1h-2v-1h-1v1h-1v-7h1v-1h1z"
+									fill={item.colorHex}
+								/>
+								<rect x="3" y="4" width="2" height="2" fill="#000000" />
+								<rect x="7" y="4" width="2" height="2" fill="#000000" />
+							</svg>
+							<span class="peer-name">{item.playerName}</span>
+							{#if item.kind === 'episode'}
+								<span class="action-tag action-tag--ep">
+									★ FINISHED {EPISODE_META[store.episode].code}!
+								</span>
+							{:else if item.kind === 'gameover'}
+								<span class="action-tag action-tag--drop">LOST ALL LIVES (DNF)</span>
+							{:else if item.kind === 'grace_timeout'}
+								<span class="action-tag action-tag--drop">TIMED OUT (DNF)</span>
+							{:else if item.kind === 'dropout'}
+								<span class="action-tag action-tag--drop">DROPPED OUT (DNF)</span>
+							{:else if item.kind === 'left'}
+								<span class="action-tag action-tag--drop">LEFT THE RACE</span>
+							{:else if item.kind === 'joined'}
+								<span class="action-tag action-tag--joined">JOINED THE RACE</span>
+							{:else}
+								<span class="action-tag">
+									CLEARED {formatLevelName(store.episode, item.levelId)}
+								</span>
+							{/if}
 						{/if}
 					</div>
 
-					{#if item.splitTimeMs !== null || (item.scoreDelta !== null && item.scoreDelta > 0)}
+					{#if achDef}
+						<div class="notif-meta">
+							<span class="meta-ach-desc">{achDef.description}</span>
+						</div>
+					{:else if item.splitTimeMs !== null || (item.scoreDelta !== null && item.scoreDelta > 0)}
 						<div class="notif-meta">
 							{#if item.splitTimeMs !== null}
 								<span class="meta-time">{formatRaceClock(item.splitTimeMs)}</span>
@@ -185,6 +209,15 @@
 		color: var(--ega-lcyan);
 	}
 
+	.action-tag--ach {
+		color: var(--ega-yellow);
+	}
+
+	.notif-card--achievement {
+		border-color: var(--ega-yellow);
+		background-color: rgba(18, 12, 0, 0.96);
+	}
+
 	.notif-meta {
 		display: flex;
 		align-items: center;
@@ -200,6 +233,11 @@
 
 	.meta-pts {
 		color: var(--ega-lcyan);
+	}
+
+	.meta-ach-desc {
+		color: var(--ega-lgrey);
+		padding-left: 8px;
 	}
 
 	@keyframes notif-roll-down {
