@@ -461,11 +461,14 @@
 												<tbody>
 													{#each splits as sp (sp.level)}
 														{@const bestInfo = store.fastestStageSplitMs[sp.level]}
+														{@const isFastestStage = Boolean(
+															bestInfo && bestInfo.count >= 2 && sp.durationMs <= bestInfo.durationMs
+														)}
 														{@const deltaMs =
 															bestInfo && bestInfo.count >= 2
 																? sp.durationMs - bestInfo.durationMs
 																: null}
-														<tr>
+														<tr class:fastest-stage-row={isFastestStage}>
 															<td class="ega-text-white">
 																{formatLevelName(store.episode, sp.level)}
 															</td>
@@ -984,6 +987,17 @@
 
 	.active-stage-row td {
 		background-color: #1a1400;
+	}
+
+	.fastest-stage-row td {
+		background-color: #062812;
+		border-bottom-color: var(--ega-lgreen);
+	}
+
+	.fastest-stage-row td:first-child {
+		box-shadow: inset 3px 0 0 var(--ega-lgreen);
+		color: var(--ega-lgreen);
+		font-weight: 700;
 	}
 
 	.sb-footer {
