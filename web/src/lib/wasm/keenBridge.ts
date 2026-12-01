@@ -274,9 +274,13 @@ export class KeenWasmBridge {
 		this.fnSetCountdownRemainingMs = mod.cwrap('set_countdown_remaining_ms', null, ['number']) as (
 			ms: number
 		) => void;
-		this.fnSetExternalPause = mod.cwrap('set_external_pause', null, ['number']) as (
-			paused: number
-		) => void;
+		try {
+			this.fnSetExternalPause = mod.cwrap('set_external_pause', null, ['number']) as (
+				paused: number
+			) => void;
+		} catch {
+			this.fnSetExternalPause = null;
+		}
 		this.fnResetRaceToLobby = mod.cwrap('reset_race_to_lobby', null, []) as () => void;
 		this.fnLaunchEpisode = mod.cwrap('launch_vorticon_episode', null, ['number']) as (
 			episode: number

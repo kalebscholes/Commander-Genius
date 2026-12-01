@@ -19,6 +19,7 @@ import {
 	type WorldMapData
 } from '../wasm/keenBridge';
 import { assetVault } from '../assets/assetVault.svelte';
+import { pwaStore } from '../pwa/pwaStore.svelte';
 import { highScoresStore } from '../scores/highScores.svelte';
 import { achievementsStore } from '../achievements/achievementsStore.svelte';
 import type { AchievementId } from '../achievements/catalog';
@@ -1497,10 +1498,25 @@ export class RaceStore {
 			}
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
-			this.pushError('WASM', 'ERR_EXEC_FAIL', `FAILED TO EXECUTE KEEN${this.episode}.EXE: ${msg}`, {
-				fatal: true,
-				retry: () => this.launchEngine()
-			});
+			const isStaleWasm =
+				/memory access out of bounds|linkerror|wasm/i.test(msg) && pwaStore.updateAvailable;
+			this.pushError(
+				'WASM',
+				'ERR_EXEC_FAIL',
+				isStaleWasm
+					? `APP UPDATE PENDING — RELOAD TO LOAD THE NEW KEEN${this.episode}.EXE ENGINE (${msg})`
+					: `FAILED TO EXECUTE KEEN${this.episode}.EXE: ${msg}`,
+				{
+					fatal: true,
+					retry: () => {
+						if (isStaleWasm) {
+							pwaStore.applyUpdate();
+							return;
+						}
+						this.launchEngine();
+					}
+				}
+			);
 		}
 	}
 

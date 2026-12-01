@@ -154,22 +154,64 @@ self.addEventListener('fetch', (event) => {
 		return;
 	}
 
-	// 4. Precached static & build assets (Cache-first, matching pathname so /wasm/cgenius.js?v=hash hits cache offline!)
+	// 4. WASM engine artifacts (/wasm/cgenius.js and /wasm/cgenius.wasm):
+	// Always prefer exact ?v=<hash> match (or network when online) so a newly deployed HTML/JS bundle
+	// never runs against a stale cached WASM binary while an older service worker is still active.
+	if (pathname.startsWith('/wasm/')) {
+		event.respondWith(
+			(async () => {
+				const cache = await caches.open(CACHE_NAME);
+				// Exact URL match (includes ?v=<build-hash>) is always safe to serve from cache
+				if (url.search) {
+					const exactCached = await cache.match(request);
+					if (exactCached) {
+						return exactCached;
+					}
+				}
+				try {
+					const networkResponse = await fetch(request);
+					if (networkResponse.ok) {
+						void cache.put(request, networkResponse.clone());
+						void cache.put(pathname, networkResponse.clone());
+					}
+					return networkResponse;
+				} catch {
+					// Offline fallback: serve precached WASM by pathname
+					const cached =
+						(await cache.match(request)) ??
+						(await cache.match(pathname)) ??
+						(await cache.match(request, { ignoreSearch: true }));
+					if (cached) return cached;
+					return new Response('', { status: 503, statusText: 'Offline' });
+				}
+			})()
+		);
+		return;
+	}
+
+	// 5. Precached static & build assets (Cache-first for immutable chunks & static files)
 	if (PRECACHE_PATH_SET.has(pathname)) {
 		event.respondWith(
 			(async () => {
 				const cache = await caches.open(CACHE_NAME);
-				const cached =
-					(await cache.match(pathname)) ??
-					(await cache.match(request, { ignoreSearch: true }));
+				const cached = url.search
+					? await cache.match(request)
+					: ((await cache.match(pathname)) ?? (await cache.match(request, { ignoreSearch: true })));
 				if (cached) {
 					return cached;
 				}
-				const networkResponse = await fetch(request);
-				if (networkResponse.ok) {
-					void cache.put(pathname, networkResponse.clone());
+				try {
+					const networkResponse = await fetch(request);
+					if (networkResponse.ok) {
+						void cache.put(url.search ? request : pathname, networkResponse.clone());
+					}
+					return networkResponse;
+				} catch {
+					const fallback =
+						(await cache.match(pathname)) ?? (await cache.match(request, { ignoreSearch: true }));
+					if (fallback) return fallback;
+					return new Response('', { status: 503, statusText: 'Offline' });
 				}
-				return networkResponse;
 			})()
 		);
 		return;
