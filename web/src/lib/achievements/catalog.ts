@@ -36,6 +36,7 @@ export interface AchievementDef {
 	category: AchievementCategory;
 	accentHex: string;
 	competitionOnly?: boolean;
+	repeatable?: boolean;
 }
 
 export const ACHIEVEMENTS: readonly AchievementDef[] = [
@@ -185,7 +186,8 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 		description: 'Pick up the Pogo Stick in Episode 1',
 		tier: 'bronze',
 		category: 'gameplay',
-		accentHex: '#55FF55'
+		accentHex: '#55FF55',
+		repeatable: false
 	},
 	{
 		id: 'one_up_wonder',
@@ -245,4 +247,218 @@ export const VALID_ACHIEVEMENT_IDS = new Set<string>(ACHIEVEMENTS.map((a) => a.i
 
 export function getAchievementDef(id: string): AchievementDef | undefined {
 	return ACHIEVEMENT_MAP[id];
+}
+
+export interface AchievementTargets {
+	items?: number;
+	points?: number;
+	shots?: number;
+	kills?: number;
+	streakStages?: number;
+	uniqueStages?: number;
+	maxSplitMs?: number;
+	extraLives?: number;
+	minDifficulty?: number;
+	pauseSec?: number;
+	graceRemainingSec?: number;
+}
+
+const DIFFICULTY_LABELS: Record<number, string> = {
+	1: 'Easy',
+	2: 'Normal',
+	3: 'Hard',
+	4: 'Expert',
+	5: 'Ninja',
+	6: 'Elite'
+};
+
+const POGO_EXPRESS_TIERS_SEC = [15, 12, 10, 8, 6, 5] as const;
+const BEAT_THE_CLOCK_TIERS_SEC = [60, 45, 30, 20, 15, 10] as const;
+
+export function getAchievementTargets(id: AchievementId, rank: number): AchievementTargets {
+	const r = Math.max(1, Math.floor(rank));
+	switch (id) {
+		case 'sugar_rush':
+			return { items: 25 * r };
+		case 'high_roller':
+			return { points: 15_000 * r };
+		case 'blaster_happy':
+			return { shots: 40 * r, kills: 5 * r };
+		case 'trigger_shy':
+		case 'not_a_scratch':
+			return { streakStages: Math.min(16, 3 * r) };
+		case 'yorp_whisperer':
+		case 'mars_sweep':
+		case 'last_helmet':
+			return { streakStages: Math.min(16, r) };
+		case 'pogo_express':
+			return { maxSplitMs: POGO_EXPRESS_TIERS_SEC[Math.min(r - 1, POGO_EXPRESS_TIERS_SEC.length - 1)] * 1000 };
+		case 'one_up_wonder':
+			return { extraLives: r };
+		case 'galaxy_hopper': {
+			const uniqueStages = Math.min(16, 8 + 4 * (r - 1));
+			const minDifficulty = r >= 4 ? Math.min(6, r - 1) : 1;
+			return { uniqueStages, minDifficulty };
+		}
+		case 'ship_mechanic':
+		case 'by_the_book':
+		case 'iron_keen':
+			return { minDifficulty: r >= 2 ? Math.min(6, r + 1) : 1 };
+		case 'hardcore_hero':
+			return { minDifficulty: Math.min(6, r + 2) };
+		case 'soda_break':
+			return { pauseSec: 45 * r };
+		case 'beat_the_clock':
+			return {
+				graceRemainingSec:
+					BEAT_THE_CLOCK_TIERS_SEC[Math.min(r - 1, BEAT_THE_CLOCK_TIERS_SEC.length - 1)]
+			};
+		default:
+			return {};
+	}
+}
+
+export function getAchievementRequirementText(
+	id: AchievementId | string,
+	currentCount: number
+): { nextRank: number; description: string; isEscalated: boolean; maxed: boolean } {
+	const def = getAchievementDef(id);
+	if (!def) {
+		return { nextRank: 1, description: '', isEscalated: false, maxed: false };
+	}
+	if (def.repeatable === false && currentCount >= 1) {
+		return { nextRank: 1, description: def.description, isEscalated: false, maxed: true };
+	}
+	const nextRank = Math.max(1, Math.floor(currentCount) + 1);
+	if (nextRank === 1) {
+		return { nextRank: 1, description: def.description, isEscalated: false, maxed: false };
+	}
+
+	const t = getAchievementTargets(def.id, nextRank);
+	const diffName = t.minDifficulty ? DIFFICULTY_LABELS[t.minDifficulty] ?? 'Hard' : '';
+	const diffSuffix = t.minDifficulty && t.minDifficulty >= 2 ? ` on ${diffName}+ difficulty` : '';
+
+	switch (def.id) {
+		case 'sugar_rush':
+			return {
+				nextRank,
+				description: `Collect ${t.items}+ bonus items in a single cleared stage`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'high_roller':
+			return {
+				nextRank,
+				description: `Collect ${(t.points ?? 15000).toLocaleString('en-US')}+ points in a single cleared stage`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'blaster_happy':
+			return {
+				nextRank,
+				description: `Fire ${t.shots}+ raygun shots and defeat ${t.kills}+ enemies in a cleared stage`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'trigger_shy':
+			return {
+				nextRank,
+				description: `Clear ${t.streakStages} distinct stages in a row with 0 raygun shots fired`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'not_a_scratch':
+			return {
+				nextRank,
+				description: `Clear ${t.streakStages} distinct stages in a row without losing a life`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'yorp_whisperer':
+			return {
+				nextRank,
+				description: `Clear ${t.streakStages} distinct stages in a row (6+ enemies) with 0 kills & 0 deaths`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'mars_sweep':
+			return {
+				nextRank,
+				description: `Defeat 100% of enemies (8+ enemies) in ${t.streakStages} distinct stages in one run`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'pogo_express':
+			return {
+				nextRank,
+				description: `Clear a stage (1+ enemy) in under ${Math.round((t.maxSplitMs ?? 15000) / 1000)} seconds without dying`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'last_helmet':
+			return {
+				nextRank,
+				description: `Clear ${t.streakStages} distinct stages (3+ enemies) while on your last life in one run`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'one_up_wonder':
+			return {
+				nextRank,
+				description: `Earn ${t.extraLives} extra lives in a single run`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'galaxy_hopper':
+			return {
+				nextRank,
+				description: `Clear ${t.uniqueStages} unique stages in a single run${diffSuffix}`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'ship_mechanic':
+			return {
+				nextRank,
+				description: `Collect all 4 Megarocket ship parts in Episode 1${diffSuffix}`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'by_the_book':
+			return {
+				nextRank,
+				description: `Complete all 16 stages in strict sequential order${diffSuffix}`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'iron_keen':
+			return {
+				nextRank,
+				description: `Complete a full episode without losing a life${diffSuffix} (no save loads)`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'hardcore_hero':
+			return {
+				nextRank,
+				description: `Complete a full episode on ${diffName}+ difficulty (no save loads)`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'soda_break':
+			return {
+				nextRank,
+				description: `Pause for ${t.pauseSec}+ cumulative seconds during a live race`,
+				isEscalated: true,
+				maxed: false
+			};
+		case 'beat_the_clock':
+			return {
+				nextRank,
+				description: `Clear a stage or finish with under ${t.graceRemainingSec}s left on a Grace Warning`,
+				isEscalated: true,
+				maxed: false
+			};
+		default:
+			return { nextRank, description: def.description, isEscalated: false, maxed: false };
+	}
 }

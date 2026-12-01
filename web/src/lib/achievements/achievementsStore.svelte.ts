@@ -1,5 +1,10 @@
 import type { AchievementAward } from '../net/protocol';
-import { ACHIEVEMENTS, VALID_ACHIEVEMENT_IDS, type AchievementId } from './catalog';
+import {
+	ACHIEVEMENTS,
+	VALID_ACHIEVEMENT_IDS,
+	getAchievementDef,
+	type AchievementId
+} from './catalog';
 
 const STORAGE_KEY = 'cg_achievements_v1';
 
@@ -87,6 +92,10 @@ class AchievementsStore {
 		return this.records[id]?.count ?? 0;
 	}
 
+	getNextRank(id: AchievementId | string): number {
+		return this.getCount(id) + 1;
+	}
+
 	getRecord(id: string): StoredAchievementRecord | null {
 		return this.records[id] ?? null;
 	}
@@ -101,8 +110,16 @@ class AchievementsStore {
 		}
 		this.load();
 
+		const def = getAchievementDef(id);
 		const now = Date.now();
 		const existing = this.records[id];
+		if (def?.repeatable === false && existing) {
+			return {
+				isFirstEver: false,
+				sessionCount: 0,
+				lifetimeCount: existing.count
+			};
+		}
 		const isFirstEver = !existing;
 		const lifetimeCount = Math.min(999, (existing?.count ?? 0) + 1);
 

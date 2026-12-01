@@ -22,7 +22,7 @@ import { assetVault } from '../assets/assetVault.svelte';
 import { pwaStore } from '../pwa/pwaStore.svelte';
 import { highScoresStore } from '../scores/highScores.svelte';
 import { achievementsStore } from '../achievements/achievementsStore.svelte';
-import type { AchievementId } from '../achievements/catalog';
+import { getAchievementTargets, type AchievementId } from '../achievements/catalog';
 import {
 	createAchievementNotification,
 	createPeerDropOutNotification,
@@ -510,6 +510,10 @@ export class RaceStore {
 	private uniqueClearedStages = new Set<number>();
 	private noShotStageIds = new Set<number>();
 	private noDeathStageIds = new Set<number>();
+	private pacifistStageIds = new Set<number>();
+	private sweepStageIds = new Set<number>();
+	private lastHelmetStageIds = new Set<number>();
+	private extraLivesEarnedThisRun = 0;
 	private diedSinceLastClear = false;
 	private diedThisRun = false;
 	private loadedSaveThisRun = false;
@@ -532,6 +536,10 @@ export class RaceStore {
 			this.uniqueClearedStages.clear();
 			this.noShotStageIds.clear();
 			this.noDeathStageIds.clear();
+			this.pacifistStageIds.clear();
+			this.sweepStageIds.clear();
+			this.lastHelmetStageIds.clear();
+			this.extraLivesEarnedThisRun = 0;
 			this.diedSinceLastClear = false;
 			this.diedThisRun = false;
 			this.loadedSaveThisRun = false;
@@ -710,7 +718,11 @@ export class RaceStore {
 					type: 'join',
 					name: this.localName,
 					color: this.hasCustomProfile ? this.localColor : undefined,
-					alpha: this.localAlpha
+					alpha: this.localAlpha,
+					achievementCounts: {
+						soda_break: achievementsStore.getCount('soda_break'),
+						beat_the_clock: achievementsStore.getCount('beat_the_clock')
+					}
 				});
 			},
 			onClose: (ev) => {
@@ -2415,6 +2427,7 @@ export class RaceStore {
 				this.diedThisRun = true;
 				this.diedSinceLastClear = true;
 				this.noDeathStageIds.clear();
+				this.pacifistStageIds.clear();
 			}
 
 			if (snap.levelCompleteSeq !== this.lastLevelCompleteSeq) {
@@ -2462,7 +2475,7 @@ export class RaceStore {
 					this.trackedStagePausedAccumMs = 0;
 					this.trackedStagePauseStartedAtMs = null;
 
-					// Evaluate client-side Stage Feats & Gameplay Milestones
+					// Evaluate client-side Stage Feats & Gameplay Milestones using progressive rank targets
 					if (canEarnMedals) {
 						const stageDeathFree = summary.livesDelta >= 0 && !this.diedSinceLastClear;
 						if (summary.livesDelta < 0) {
@@ -2470,9 +2483,13 @@ export class RaceStore {
 						}
 						this.diedSinceLastClear = false;
 
+						const triggerShyReq = getAchievementTargets(
+							'trigger_shy',
+							achievementsStore.getNextRank('trigger_shy')
+						).streakStages ?? 3;
 						if (summary.shotsFired === 0) {
 							this.noShotStageIds.add(completedLvl);
-							if (this.noShotStageIds.size >= 3) {
+							if (this.noShotStageIds.size >= triggerShyReq) {
 								this.triggerLocalAchievement('trigger_shy');
 								this.noShotStageIds.clear();
 							}
@@ -2480,17 +2497,39 @@ export class RaceStore {
 							this.noShotStageIds.clear();
 						}
 
+						const whispererReq = getAchievementTargets(
+							'yorp_whisperer',
+							achievementsStore.getNextRank('yorp_whisperer')
+						).streakStages ?? 1;
 						if (summary.totalEnemies >= 6 && summary.enemiesKilled === 0 && stageDeathFree) {
-							this.triggerLocalAchievement('yorp_whisperer');
+							this.pacifistStageIds.add(completedLvl);
+							if (this.pacifistStageIds.size >= whispererReq) {
+								this.triggerLocalAchievement('yorp_whisperer');
+								this.pacifistStageIds.clear();
+							}
+						} else {
+							this.pacifistStageIds.clear();
 						}
 
+						const sweepReq = getAchievementTargets(
+							'mars_sweep',
+							achievementsStore.getNextRank('mars_sweep')
+						).streakStages ?? 1;
 						if (summary.totalEnemies >= 8 && summary.enemiesKilled === summary.totalEnemies) {
-							this.triggerLocalAchievement('mars_sweep');
+							this.sweepStageIds.add(completedLvl);
+							if (this.sweepStageIds.size >= sweepReq) {
+								this.triggerLocalAchievement('mars_sweep');
+								this.sweepStageIds.clear();
+							}
 						}
 
+						const noScratchReq = getAchievementTargets(
+							'not_a_scratch',
+							achievementsStore.getNextRank('not_a_scratch')
+						).streakStages ?? 3;
 						if (stageDeathFree) {
 							this.noDeathStageIds.add(completedLvl);
-							if (this.noDeathStageIds.size >= 3) {
+							if (this.noDeathStageIds.size >= noScratchReq) {
 								this.triggerLocalAchievement('not_a_scratch');
 								this.noDeathStageIds.clear();
 							}
@@ -2498,47 +2537,83 @@ export class RaceStore {
 							this.noDeathStageIds.clear();
 						}
 
-						if (summary.shotsFired >= 40 && summary.enemiesKilled >= 5) {
+						const blasterReq = getAchievementTargets(
+							'blaster_happy',
+							achievementsStore.getNextRank('blaster_happy')
+						);
+						if (
+							summary.shotsFired >= (blasterReq.shots ?? 40) &&
+							summary.enemiesKilled >= (blasterReq.kills ?? 5)
+						) {
 							this.triggerLocalAchievement('blaster_happy');
 						}
 
-						if (summary.itemsCollected >= 25) {
+						const sugarReq = getAchievementTargets(
+							'sugar_rush',
+							achievementsStore.getNextRank('sugar_rush')
+						).items ?? 25;
+						if (summary.itemsCollected >= sugarReq) {
 							this.triggerLocalAchievement('sugar_rush');
 						}
 
-						if (summary.pointsCollected >= 15_000) {
+						const rollerReq = getAchievementTargets(
+							'high_roller',
+							achievementsStore.getNextRank('high_roller')
+						).points ?? 15_000;
+						if (summary.pointsCollected >= rollerReq) {
 							this.triggerLocalAchievement('high_roller');
 						}
 
+						const pogoExpressMaxMs = getAchievementTargets(
+							'pogo_express',
+							achievementsStore.getNextRank('pogo_express')
+						).maxSplitMs ?? 15_000;
 						if (
 							summary.splitMs !== null &&
 							summary.splitMs > 0 &&
-							summary.splitMs < 15_000 &&
+							summary.splitMs < pogoExpressMaxMs &&
 							summary.totalEnemies >= 1 &&
 							stageDeathFree
 						) {
 							this.triggerLocalAchievement('pogo_express');
 						}
 
+						const lastHelmetReq = getAchievementTargets(
+							'last_helmet',
+							achievementsStore.getNextRank('last_helmet')
+						).streakStages ?? 1;
 						if (summary.lives === 0 && summary.totalEnemies >= 3) {
-							this.triggerLocalAchievement('last_helmet');
+							this.lastHelmetStageIds.add(completedLvl);
+							if (this.lastHelmetStageIds.size >= lastHelmetReq) {
+								this.triggerLocalAchievement('last_helmet');
+								this.lastHelmetStageIds.clear();
+							}
 						}
 
 						if (completedLvl >= 1 && completedLvl <= 16) {
 							const isNewUnique = !this.uniqueClearedStages.has(completedLvl);
 							this.uniqueClearedStages.add(completedLvl);
+							const hopperReq = getAchievementTargets(
+								'galaxy_hopper',
+								achievementsStore.getNextRank('galaxy_hopper')
+							);
 							if (
 								isNewUnique &&
-								(this.uniqueClearedStages.size === 8 || this.uniqueClearedStages.size === 16)
+								this.uniqueClearedStages.size === (hopperReq.uniqueStages ?? 8) &&
+								this.difficulty >= (hopperReq.minDifficulty ?? 1)
 							) {
 								this.triggerLocalAchievement('galaxy_hopper');
 							}
 
 							if (!this.clearedStageSequence.includes(completedLvl)) {
 								this.clearedStageSequence.push(completedLvl);
+								const byTheBookDiff =
+									getAchievementTargets('by_the_book', achievementsStore.getNextRank('by_the_book'))
+										.minDifficulty ?? 1;
 								if (
 									this.clearedStageSequence.length === 16 &&
-									this.clearedStageSequence.every((lvl, idx) => lvl === idx + 1)
+									this.clearedStageSequence.every((lvl, idx) => lvl === idx + 1) &&
+									this.difficulty >= byTheBookDiff
 								) {
 									this.triggerLocalAchievement('by_the_book');
 								}
@@ -2555,13 +2630,30 @@ export class RaceStore {
 						? (snap.episode as VorticonEpisode)
 						: this.episode;
 				if (snap.lives > this.prevTeleLives) {
-					this.triggerLocalAchievement('one_up_wonder');
+					this.extraLivesEarnedThisRun += snap.lives - this.prevTeleLives;
+					const oneUpReq =
+						getAchievementTargets('one_up_wonder', achievementsStore.getNextRank('one_up_wonder'))
+							.extraLives ?? 1;
+					if (this.extraLivesEarnedThisRun >= oneUpReq) {
+						this.triggerLocalAchievement('one_up_wonder');
+					}
 				}
 				if (liveEp === 1) {
-					if ((this.prevTeleItemsMask & (1 << 6)) === 0 && (snap.itemsMask & (1 << 6)) !== 0) {
+					if (
+						!achievementsStore.isUnlocked('boing_boing') &&
+						(this.prevTeleItemsMask & (1 << 6)) === 0 &&
+						(snap.itemsMask & (1 << 6)) !== 0
+					) {
 						this.triggerLocalAchievement('boing_boing');
 					}
-					if ((this.prevTeleItemsMask & 0x0f) !== 0x0f && (snap.itemsMask & 0x0f) === 0x0f) {
+					const shipDiff =
+						getAchievementTargets('ship_mechanic', achievementsStore.getNextRank('ship_mechanic'))
+							.minDifficulty ?? 1;
+					if (
+						(this.prevTeleItemsMask & 0x0f) !== 0x0f &&
+						(snap.itemsMask & 0x0f) === 0x0f &&
+						this.difficulty >= shipDiff
+					) {
 						this.triggerLocalAchievement('ship_mechanic');
 					}
 				}
@@ -2572,10 +2664,16 @@ export class RaceStore {
 					!this.loadedSaveThisRun &&
 					this.uniqueClearedStages.size >= 1
 				) {
-					if (!this.diedThisRun) {
+					const ironDiff =
+						getAchievementTargets('iron_keen', achievementsStore.getNextRank('iron_keen'))
+							.minDifficulty ?? 1;
+					if (!this.diedThisRun && this.difficulty >= ironDiff) {
 						this.triggerLocalAchievement('iron_keen');
 					}
-					if (this.difficulty >= 3) {
+					const hardcoreDiff =
+						getAchievementTargets('hardcore_hero', achievementsStore.getNextRank('hardcore_hero'))
+							.minDifficulty ?? 3;
+					if (this.difficulty >= hardcoreDiff) {
 						this.triggerLocalAchievement('hardcore_hero');
 					}
 				}

@@ -19,7 +19,7 @@ import type {
 const GRACE_DURATION_MS = 5 * 60 * 1000;
 const PHOTO_FINISH_WINDOW_MS = 5_000;
 const SODA_BREAK_PAUSE_MS = 45_000;
-const BEAT_THE_CLOCK_WINDOW_MS = 60_000;
+const BEAT_THE_CLOCK_TIERS_MS = [60_000, 45_000, 30_000, 20_000, 15_000, 10_000] as const;
 const MAX_ACHIEVEMENT_STACK = 99;
 
 // Client-reportable stage & gameplay achievements (server-authoritative match awards cannot be spoofed by clients)
@@ -140,6 +140,7 @@ interface PeerEntry {
   pauseStartedAt: number | null;
   pausedTotalMs: number;
   stagePausedTotalMs: number;
+  achievementCounts: Record<string, number>;
 }
 
 export class RaceRoom {
@@ -173,6 +174,13 @@ export class RaceRoom {
   }
 
   private awardAchievement(player: PlayerSnapshot, achievementId: string) {
+    const peer = this.peers.get(player.connId);
+    if (peer) {
+      peer.achievementCounts[achievementId] = Math.min(
+        999,
+        (peer.achievementCounts[achievementId] ?? 0) + 1
+      );
+    }
     const existing = player.achievements.find((a) => a.id === achievementId);
     let count = 1;
     if (existing) {
@@ -335,6 +343,7 @@ export class RaceRoom {
       pauseStartedAt: null,
       pausedTotalMs: 0,
       stagePausedTotalMs: 0,
+      achievementCounts: {},
     });
     if (this.hostId === 0) {
       this.hostId = playerId;
@@ -396,6 +405,14 @@ export class RaceRoom {
         }
         if (typeof msg.alpha === "number") {
           player.alpha = clampByte(msg.alpha, player.alpha);
+        }
+        if (msg.achievementCounts && typeof msg.achievementCounts === "object") {
+          for (const key of ["soda_break", "beat_the_clock"] as const) {
+            const val = msg.achievementCounts[key];
+            if (typeof val === "number" && Number.isFinite(val) && val >= 0) {
+              peer.achievementCounts[key] = Math.min(999, Math.floor(val));
+            }
+          }
         }
         this.broadcast({ type: "player_updated", player });
         break;
@@ -926,21 +943,26 @@ export class RaceRoom {
             this.awardAchievement(player, "mars_sprinter");
           }
 
-          // 3. Soda Break — paused for 45+ cumulative seconds during a live race
+          // 3. Soda Break — paused for 45s * rank cumulative seconds during a live race
+          const sodaBreakRank = (peer.achievementCounts["soda_break"] ?? 0) + 1;
+          const sodaBreakThresholdMs = SODA_BREAK_PAUSE_MS * sodaBreakRank;
           if (
             !player.droppedOut &&
-            totalPausedMs >= SODA_BREAK_PAUSE_MS &&
+            totalPausedMs >= sodaBreakThresholdMs &&
             !this.sodaBreakAwardedPeers.has(player.playerId)
           ) {
             this.sodaBreakAwardedPeers.add(player.playerId);
             this.awardAchievement(player, "soda_break");
           }
 
-          // 4. Beat the Clock — cleared a stage or finished with < 60s left on a Grace Warning
+          // 4. Beat the Clock — cleared a stage or finished with < tiered window left on a Grace Warning
+          const beatClockRank = (peer.achievementCounts["beat_the_clock"] ?? 0) + 1;
+          const beatClockWindowMs =
+            BEAT_THE_CLOCK_TIERS_MS[Math.min(beatClockRank - 1, BEAT_THE_CLOCK_TIERS_MS.length - 1)];
           if (
             prevGraceDeadlineAt !== null &&
             prevGraceDeadlineAt - now > 0 &&
-            prevGraceDeadlineAt - now <= BEAT_THE_CLOCK_WINDOW_MS &&
+            prevGraceDeadlineAt - now <= beatClockWindowMs &&
             (splitsChanged || finishedJustNow)
           ) {
             this.awardAchievement(player, "beat_the_clock");

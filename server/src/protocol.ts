@@ -72,6 +72,7 @@ export type ClientMessage =
       name: string;
       color?: RGBColor;
       alpha?: number;
+      achievementCounts?: Record<string, number>;
     }
   | {
       type: "update_profile";

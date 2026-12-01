@@ -2,6 +2,7 @@
 	import {
 		ACHIEVEMENTS,
 		getAchievementDef,
+		getAchievementRequirementText,
 		type AchievementCategory
 	} from '../achievements/catalog';
 	import { achievementsStore } from '../achievements/achievementsStore.svelte';
@@ -195,6 +196,7 @@
 						{#each filteredAchievements as ach (ach.id)}
 							{@const rec = achievementsStore.getRecord(ach.id)}
 							{@const unlocked = rec !== null}
+							{@const nextReq = getAchievementRequirementText(ach.id, rec?.count ?? 0)}
 							<div class="ach-card" class:ach-card--unlocked={unlocked}>
 								<div class="ach-icon-col">
 									<MedalIcon
@@ -215,6 +217,14 @@
 										</span>
 									</div>
 									<div class="ach-desc">{ach.description}</div>
+									{#if unlocked && nextReq.maxed}
+										<div class="ach-next ega-text-cyan">COMPLETE · ONE-TIME MEDAL</div>
+									{:else if unlocked && nextReq.isEscalated}
+										<div class="ach-next">
+											<span class="ega-text-yellow">NEXT (×{nextReq.nextRank}):</span>
+											<span>{nextReq.description}</span>
+										</div>
+									{/if}
 									<div class="ach-meta">
 										{#if unlocked && rec}
 											<span class="ega-text-green">
@@ -387,6 +397,15 @@
 		font-size: 11px;
 		color: var(--ega-lgrey);
 		line-height: 1.3;
+	}
+
+	.ach-next {
+		font-size: 10px;
+		line-height: 1.3;
+		color: var(--ega-white);
+		padding: 3px 5px;
+		background-color: #0b1126;
+		border-left: 2px solid var(--ega-yellow);
 	}
 
 	.ach-meta {
