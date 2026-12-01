@@ -26,7 +26,8 @@ export type AchievementId =
 	| 'galaxy_hopper'
 	| 'by_the_book'
 	| 'iron_keen'
-	| 'hardcore_hero';
+	| 'hardcore_hero'
+	| 'deja_keen';
 
 export interface AchievementDef {
 	id: AchievementId;
@@ -236,6 +237,15 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 		tier: 'gold',
 		category: 'gameplay',
 		accentHex: '#FF5555'
+	},
+	{
+		id: 'deja_keen',
+		name: 'Déjà Keen',
+		description: 'Clear a stage after loading a saved game state',
+		tier: 'meme',
+		category: 'gameplay',
+		accentHex: '#FF55FF',
+		repeatable: false
 	}
 ] as const;
 

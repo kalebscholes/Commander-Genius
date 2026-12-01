@@ -276,6 +276,25 @@
 			<rect x="9" y="7" width="2" height="2" fill="#FF5555" />
 			<rect x="7" y="7" width="2" height="2" fill="#FFFFFF" class="px-flash" />
 			<rect x="4" y="10" width="8" height="2" fill="#FFFF55" />
+		{:else if id === 'deja_keen'}
+			<!-- Floppy disk with 2-frame stepping rewind chevrons -->
+			<rect x="4" y="3" width="7" height="1" fill="#5555FF" />
+			<rect x="4" y="4" width="8" height="8" fill="#5555FF" />
+			<rect x="6" y="3" width="4" height="3" fill="#AAAAAA" />
+			<rect x="8" y="4" width="1" height="2" fill="#000020" />
+			<rect x="5" y="7" width="6" height="4" fill="#FFFFFF" />
+			<g class="px-f1">
+				<rect x="6" y="8" width="1" height="1" fill="#FF55FF" />
+				<rect x="7" y="7" width="1" height="3" fill="#FF55FF" />
+				<rect x="9" y="8" width="1" height="1" fill="#00AAAA" />
+				<rect x="10" y="7" width="1" height="3" fill="#00AAAA" />
+			</g>
+			<g class="px-f2">
+				<rect x="5" y="8" width="1" height="1" fill="#00AAAA" />
+				<rect x="6" y="7" width="1" height="3" fill="#00AAAA" />
+				<rect x="8" y="8" width="1" height="1" fill="#FF55FF" />
+				<rect x="9" y="7" width="1" height="3" fill="#FF55FF" />
+			</g>
 		{:else}
 			<!-- Fallback star -->
 			<rect x="7" y="4" width="2" height="8" fill="#FFFF55" />

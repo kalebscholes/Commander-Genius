@@ -933,7 +933,7 @@ export class RaceStore {
 		this.serverClockOffsetMs = 0;
 		this.raceStartAt = Date.now();
 		this.resetPauseClock();
-		this.resetAchievementTrackers({ resetSequence: clamped === 0 });
+		this.resetAchievementTrackers({ resetSequence: clamped === 0 || this.loadedSaveThisRun });
 		this.status = 'racing';
 		this.bridge.clearAllGhosts();
 		this.bridge.startRaceAtLevel(0, seed, clamped);
@@ -1137,7 +1137,7 @@ export class RaceStore {
 				return false;
 			}
 
-			this.resetAchievementTrackers();
+			this.resetAchievementTrackers({ resetSequence: true });
 			const completionPromise = this.waitForSaveLoadCompletion(5000);
 			const queued = this.bridge.loadGameSlot(1);
 			if (!queued) {
@@ -1154,7 +1154,7 @@ export class RaceStore {
 				return false;
 			}
 
-			this.resetAchievementTrackers();
+			this.resetAchievementTrackers({ resetSequence: true });
 			this.loadedSaveThisRun = true;
 			this.difficulty = record.difficulty;
 			this.startLevel = record.levelId;
@@ -1162,7 +1162,7 @@ export class RaceStore {
 			this.raceStartAt = Date.now();
 			this.resetPauseClock();
 			this.status = 'racing';
-			this.setSaveStatus('ok', `LOADED "${record.name}"`);
+			this.setSaveStatus('ok', `LOADED "${record.name}" — MEDALS PAUSED`);
 			this.focusGameCanvas();
 			return true;
 		} finally {
@@ -2390,6 +2390,9 @@ export class RaceStore {
 				this.lastSaveLoadSeq = snap.saveLoadSeq;
 				if (snap.lastSaveLoadStatus === 1) {
 					void this.bridge.flushStorage();
+				} else if (snap.lastSaveLoadStatus === 2) {
+					this.resetAchievementTrackers({ resetSequence: true });
+					this.loadedSaveThisRun = true;
 				}
 				if (this.pendingSaveLoad) {
 					const waiter = this.pendingSaveLoad;
@@ -2423,7 +2426,8 @@ export class RaceStore {
 			const canEarnMedals =
 				this.practiceMode ||
 				(this.status !== 'lobby' && !this.selfDroppedOut && !this.isLateArrivalPending);
-			if (canEarnMedals && this.prevTeleInGameplay && snap.inGameplay && snap.lives < this.prevTeleLives) {
+			const canEarnRegularMedals = canEarnMedals && !this.loadedSaveThisRun;
+			if (canEarnRegularMedals && this.prevTeleInGameplay && snap.inGameplay && snap.lives < this.prevTeleLives) {
 				this.diedThisRun = true;
 				this.diedSinceLastClear = true;
 				this.noDeathStageIds.clear();
@@ -2476,7 +2480,11 @@ export class RaceStore {
 					this.trackedStagePauseStartedAtMs = null;
 
 					// Evaluate client-side Stage Feats & Gameplay Milestones using progressive rank targets
-					if (canEarnMedals) {
+					if (canEarnMedals && this.loadedSaveThisRun) {
+						if (!achievementsStore.isUnlocked('deja_keen')) {
+							this.triggerLocalAchievement('deja_keen');
+						}
+					} else if (canEarnRegularMedals) {
 						const stageDeathFree = summary.livesDelta >= 0 && !this.diedSinceLastClear;
 						if (summary.livesDelta < 0) {
 							this.diedThisRun = true;
@@ -2623,8 +2631,8 @@ export class RaceStore {
 				}
 			}
 
-			// Evaluate live-telemetry transition achievements (only while continuously in gameplay)
-			if (canEarnMedals && this.prevTeleInGameplay && snap.inGameplay) {
+			// Evaluate live-telemetry transition achievements (only while continuously in gameplay on a fresh run)
+			if (canEarnRegularMedals && this.prevTeleInGameplay && snap.inGameplay) {
 				const liveEp =
 					snap.episode === 1 || snap.episode === 2 || snap.episode === 3
 						? (snap.episode as VorticonEpisode)
