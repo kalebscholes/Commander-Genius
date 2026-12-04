@@ -37,13 +37,23 @@ function clampDifficulty(diff: unknown): GameDifficulty {
   return 2;
 }
 
-function sanitizePlayerName(raw: unknown): string {
+function sanitizeLegacyPlayerName(raw: unknown): string {
   const cleaned = String(raw ?? "")
     .replace(/[^\x20-\x7E]/g, "")
     .trim()
     .toUpperCase()
     .slice(0, 14);
   return cleaned || "KEEN";
+}
+
+export function sanitizeArcadeTag(raw: unknown): string {
+  const cleaned = String(raw ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 6);
+  if (cleaned.length >= 3) return cleaned;
+  if (cleaned.length === 0) return "KEEN";
+  return cleaned.padEnd(3, "A");
 }
 
 function sanitizeRoomId(raw: unknown): string | undefined {
@@ -54,6 +64,13 @@ function sanitizeRoomId(raw: unknown): string | undefined {
     .replace(/[^A-Z0-9_-]/g, "")
     .slice(0, 32);
   return cleaned || undefined;
+}
+
+export interface RecordHighScoreResult {
+  entry: HighScoreEntry;
+  entries: HighScoreEntry[];
+  rank: number | null;
+  isGlobalTop10: boolean;
 }
 
 export class HighScoreStore {
@@ -79,7 +96,7 @@ export class HighScoreStore {
               const normalized: HighScoreEntry = {
                 id: typeof item.id === "string" && item.id ? item.id : randomUUID(),
                 episode: ep,
-                playerName: sanitizePlayerName(item.playerName),
+                playerName: sanitizeLegacyPlayerName(item.playerName),
                 score: Number.isFinite(item.score)
                   ? Math.max(0, Math.min(99_999_999, Math.round(item.score)))
                   : 0,
@@ -136,10 +153,7 @@ export class HighScoreStore {
     };
   }
 
-  record(input: Partial<HighScoreInput>): {
-    entry: HighScoreEntry;
-    entries: HighScoreEntry[];
-  } | null {
+  record(input: Partial<HighScoreInput>): RecordHighScoreResult | null {
     if (!isValidEpisode(input.episode)) return null;
     const rawScore = typeof input.score === "number" ? input.score : Number(input.score);
     if (!Number.isFinite(rawScore) || rawScore <= 0) return null;
@@ -147,7 +161,7 @@ export class HighScoreStore {
     const baseEntry: HighScoreEntry = {
       id: randomUUID(),
       episode: input.episode,
-      playerName: sanitizePlayerName(input.playerName),
+      playerName: sanitizeArcadeTag(input.playerName),
       score: Math.max(0, Math.min(99_999_999, Math.round(rawScore))),
       timeMs:
         typeof input.timeMs === "number" && Number.isFinite(input.timeMs) && input.timeMs >= 0
@@ -172,12 +186,19 @@ export class HighScoreStore {
       .sort((a, b) => compareHighScores(a, b, "overall"))
       .slice(0, MAX_ENTRIES_PER_EPISODE);
 
-    this.board[input.episode] = next;
-    this.save();
+    const idx = next.findIndex((item) => item.id === entry.id);
+    const rank = idx >= 0 ? idx + 1 : null;
+
+    if (rank !== null) {
+      this.board[input.episode] = next;
+      this.save();
+    }
 
     return {
       entry,
-      entries: [...next],
+      entries: [...this.board[input.episode]],
+      rank,
+      isGlobalTop10: rank !== null && rank <= 10,
     };
   }
 }

@@ -295,6 +295,22 @@
 				<rect x="8" y="8" width="1" height="1" fill="#FF55FF" />
 				<rect x="9" y="7" width="1" height="3" fill="#FF55FF" />
 			</g>
+		{:else if id === 'hall_of_famer'}
+			<!-- Arcade Hall of Fame golden marquee & twinkling #10/#1 star crest -->
+			<rect x="4" y="3" width="8" height="2" fill="#FF5555" />
+			<rect x="5" y="3" width="2" height="1" fill="#FFFF55" class="px-f1" />
+			<rect x="9" y="3" width="2" height="1" fill="#FFFF55" class="px-f2" />
+			<rect x="4" y="5" width="8" height="6" fill="#000020" />
+			<rect x="3" y="5" width="1" height="8" fill="#55FFFF" />
+			<rect x="12" y="5" width="1" height="8" fill="#55FFFF" />
+			<rect x="4" y="11" width="8" height="2" fill="#AA5500" />
+			<rect x="5" y="11" width="6" height="1" fill="#FFFF55" />
+			<rect x="7" y="5" width="2" height="6" fill="#FFFF55" />
+			<rect x="5" y="7" width="6" height="2" fill="#FFFF55" />
+			<rect x="6" y="6" width="4" height="4" fill="#FFFF55" />
+			<rect x="7" y="7" width="2" height="2" fill="#FFFFFF" class="px-flash" />
+			<rect x="5" y="5" width="1" height="1" fill="#55FFFF" class="px-f1" />
+			<rect x="10" y="9" width="1" height="1" fill="#55FFFF" class="px-f2" />
 		{:else}
 			<!-- Fallback star -->
 			<rect x="7" y="4" width="2" height="8" fill="#FFFF55" />

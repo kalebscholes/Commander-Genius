@@ -27,7 +27,8 @@ export type AchievementId =
 	| 'by_the_book'
 	| 'iron_keen'
 	| 'hardcore_hero'
-	| 'deja_keen';
+	| 'deja_keen'
+	| 'hall_of_famer';
 
 export interface AchievementDef {
 	id: AchievementId;
@@ -246,6 +247,14 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 		category: 'gameplay',
 		accentHex: '#FF55FF',
 		repeatable: false
+	},
+	{
+		id: 'hall_of_famer',
+		name: 'Hall of Famer',
+		description: 'Claim a Top 10 spot on the Global Leaderboard for any episode',
+		tier: 'gold',
+		category: 'gameplay',
+		accentHex: '#FFFF55'
 	}
 ] as const;
 
@@ -271,6 +280,7 @@ export interface AchievementTargets {
 	minDifficulty?: number;
 	pauseSec?: number;
 	graceRemainingSec?: number;
+	maxGlobalRank?: number;
 }
 
 const DIFFICULTY_LABELS: Record<number, string> = {
@@ -284,6 +294,7 @@ const DIFFICULTY_LABELS: Record<number, string> = {
 
 const POGO_EXPRESS_TIERS_SEC = [15, 12, 10, 8, 6, 5] as const;
 const BEAT_THE_CLOCK_TIERS_SEC = [60, 45, 30, 20, 15, 10] as const;
+const HALL_OF_FAMER_RANK_TIERS = [10, 5, 3, 1] as const;
 
 export function getAchievementTargets(id: AchievementId, rank: number): AchievementTargets {
 	const r = Math.max(1, Math.floor(rank));
@@ -322,6 +333,11 @@ export function getAchievementTargets(id: AchievementId, rank: number): Achievem
 			return {
 				graceRemainingSec:
 					BEAT_THE_CLOCK_TIERS_SEC[Math.min(r - 1, BEAT_THE_CLOCK_TIERS_SEC.length - 1)]
+			};
+		case 'hall_of_famer':
+			return {
+				maxGlobalRank:
+					HALL_OF_FAMER_RANK_TIERS[Math.min(r - 1, HALL_OF_FAMER_RANK_TIERS.length - 1)]
 			};
 		default:
 			return {};
@@ -468,6 +484,18 @@ export function getAchievementRequirementText(
 				isEscalated: true,
 				maxed: false
 			};
+		case 'hall_of_famer': {
+			const targetRank = t.maxGlobalRank ?? 10;
+			return {
+				nextRank,
+				description:
+					targetRank === 1
+						? 'Claim the #1 spot on the Global Leaderboard for any episode'
+						: `Claim a Top ${targetRank} spot on the Global Leaderboard for any episode`,
+				isEscalated: true,
+				maxed: false
+			};
+		}
 		default:
 			return { nextRank, description: def.description, isEscalated: false, maxed: false };
 	}

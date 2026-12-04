@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
-import type { HighScoreStore } from "./highScores.js";
 import type {
   AchievementAward,
   ClientMessage,
   GameDifficulty,
   GraceReason,
+  HighScoreEntry,
   LevelSplit,
   PlayerSnapshot,
   RGBColor,
@@ -40,6 +40,7 @@ const CLIENT_REPORTABLE_ACHIEVEMENT_IDS = new Set<string>([
   "by_the_book",
   "iron_keen",
   "hardcore_hero",
+  "hall_of_famer",
 ]);
 
 // High-contrast 16-color EGA palette swatches for auto-assigned ghost colors
@@ -161,10 +162,15 @@ export class RaceRoom {
   private winnerFinishedMs: number | null = null;
   private sodaBreakAwardedPeers = new Set<number>();
 
-  constructor(
-    readonly roomId: string,
-    private readonly highScores?: HighScoreStore
-  ) {}
+  constructor(readonly roomId: string) {}
+
+  broadcastHighScores(episode: VorticonEpisode, entries: HighScoreEntry[]) {
+    this.broadcast({
+      type: "highscores_updated",
+      episode,
+      entries,
+    });
+  }
 
   private resetRoundAwardFlags() {
     this.firstDeathAwarded = false;
@@ -704,17 +710,19 @@ export class RaceRoom {
       }
 
       case "unlock_achievement": {
-        if (
-          this.status === "lobby" ||
-          this.raceStartAt === null ||
-          player.droppedOut ||
-          player.runStartAt === null
-        ) {
-          break;
-        }
         const achievementId =
           typeof msg.achievementId === "string" ? msg.achievementId.trim() : "";
         if (!CLIENT_REPORTABLE_ACHIEVEMENT_IDS.has(achievementId)) {
+          break;
+        }
+        const allowAfterGameOver =
+          achievementId === "hall_of_famer" && player.dnfReason === "gameover";
+        if (
+          this.status === "lobby" ||
+          this.raceStartAt === null ||
+          player.runStartAt === null ||
+          (player.droppedOut && !allowAfterGameOver)
+        ) {
           break;
         }
         this.awardAchievement(player, achievementId);
@@ -993,31 +1001,6 @@ export class RaceRoom {
 
         if (splitsChanged || finishedJustNow || gameOverJustNow) {
           this.evaluateGraceTimers(now);
-        }
-
-        if ((finishedJustNow || gameOverJustNow) && this.highScores && safeScore > 0) {
-          const stagesCleared = Math.max(
-            Object.keys(player.levelSplits).length,
-            countCompletedLevels(player.completedMask)
-          );
-          const recorded = this.highScores.record({
-            episode: this.episode,
-            playerName: player.name,
-            score: safeScore,
-            timeMs: finishedJustNow ? player.finishedMs : elapsedMs,
-            stagesCleared,
-            difficulty: this.difficulty,
-            raceMode: this.raceMode,
-            status: finishedJustNow ? "finished" : "gameover",
-            roomId: this.roomId,
-          });
-          if (recorded) {
-            this.broadcast({
-              type: "highscores_updated",
-              episode: this.episode,
-              entries: recorded.entries,
-            });
-          }
         }
         break;
       }

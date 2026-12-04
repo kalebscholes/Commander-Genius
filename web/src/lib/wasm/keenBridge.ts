@@ -131,9 +131,13 @@ export class KeenWasmBridge {
 				target instanceof HTMLTextAreaElement ||
 				target instanceof HTMLSelectElement ||
 				Boolean(target?.isContentEditable);
-			if (!isEditable) return;
+			const isKeyboardModal =
+				Boolean(target?.closest?.('[data-capture-keyboard="true"]')) ||
+				Boolean(document.querySelector('[data-capture-keyboard="true"]'));
+			if (!isEditable && !isKeyboardModal) return;
 
 			if (
+				isEditable &&
 				e.type === 'keydown' &&
 				e.key === 'Enter' &&
 				target instanceof HTMLInputElement &&

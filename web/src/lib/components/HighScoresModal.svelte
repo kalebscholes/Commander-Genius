@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { RaceMode, VorticonEpisode } from '../net/protocol';
+	import type { GameDifficulty, RaceMode, VorticonEpisode } from '../net/protocol';
 	import { highScoresStore } from '../scores/highScores.svelte';
 	import {
 		compareHighScores,
@@ -7,21 +7,41 @@
 		getEntryRating,
 		type HighScoreSortKey
 	} from '../scores/ranking';
-	import { DIFFICULTY_META, EPISODE_META, formatRaceClock } from '../theme/ega';
+	import { DIFFICULTY_LEVELS, DIFFICULTY_META, EPISODE_META, formatRaceClock } from '../theme/ega';
 	import { pwaStore } from '../pwa/pwaStore.svelte';
+	import MedalIcon from './MedalIcon.svelte';
+
+	export interface HighScoresHighlightBanner {
+		playerName: string;
+		globalRank: number | null;
+		localRank: number | null;
+		isGlobalTop10: boolean;
+		unlockedHallOfFamer: boolean;
+	}
 
 	interface Props {
 		open: boolean;
 		onClose: () => void;
 		initialEpisode?: VorticonEpisode;
+		initialSourceTab?: 'server' | 'local';
+		highlightEntryId?: string | null;
+		highlightBanner?: HighScoresHighlightBanner | null;
 	}
 
-	let { open, onClose, initialEpisode = 1 }: Props = $props();
+	let {
+		open,
+		onClose,
+		initialEpisode = 1,
+		initialSourceTab,
+		highlightEntryId = null,
+		highlightBanner = null
+	}: Props = $props();
 
 	let sourceTab = $state<'server' | 'local'>('server');
 	let activeEpisode = $state<VorticonEpisode>(1);
 	let sortBy = $state<HighScoreSortKey>('overall');
 	let modeFilter = $state<'all' | RaceMode>('all');
+	let difficultyFilter = $state<'all' | GameDifficulty>('all');
 	let confirmClear = $state(false);
 
 	$effect(() => {
@@ -30,11 +50,19 @@
 			return;
 		}
 		activeEpisode = initialEpisode;
+		if (highlightEntryId) {
+			sortBy = 'overall';
+			modeFilter = 'all';
+			difficultyFilter = 'all';
+		}
 		highScoresStore.init();
+		if (initialSourceTab) {
+			sourceTab = initialSourceTab;
+		} else if (!pwaStore.isOnline) {
+			sourceTab = 'local';
+		}
 		if (pwaStore.isOnline) {
 			void highScoresStore.refreshServerScores();
-		} else {
-			sourceTab = 'local';
 		}
 	});
 
@@ -44,11 +72,26 @@
 			: highScoresStore.localScores[activeEpisode]
 	);
 
+	// Canonical Global Top 10 entry IDs (by Overall Rating on this episode's global board)
+	const canonicalGlobalTop10Ids = $derived(
+		new Set(highScoresStore.serverScores[activeEpisode].slice(0, 10).map((e) => e.id))
+	);
+
+	const showGlobalTop10Zone = $derived(
+		sourceTab === 'server' &&
+			sortBy === 'overall' &&
+			modeFilter === 'all' &&
+			difficultyFilter === 'all'
+	);
+
 	const displayedEntries = $derived.by(() => {
-		const filtered =
-			modeFilter === 'all'
-				? activeEntries
-				: activeEntries.filter((e) => e.raceMode === modeFilter);
+		let filtered = activeEntries;
+		if (modeFilter !== 'all') {
+			filtered = filtered.filter((e) => e.raceMode === modeFilter);
+		}
+		if (difficultyFilter !== 'all') {
+			filtered = filtered.filter((e) => e.difficulty === difficultyFilter);
+		}
 		return [...filtered].sort((a, b) => compareHighScores(a, b, sortBy));
 	});
 
@@ -88,7 +131,7 @@
 		class="hs-backdrop"
 		role="dialog"
 		aria-modal="true"
-		aria-label="Hall of Fame High Scores"
+		aria-label="Hall of Fame Arcade Leaderboard"
 		tabindex="-1"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) onClose();
@@ -99,13 +142,40 @@
 	>
 		<div class="dos-window hs-modal">
 			<div class="dos-titlebar">
-				<span>HALL OF FAME — LEADERBOARD</span>
+				<span>★ HALL OF FAME — ARCADE LEADERBOARD ★</span>
 				<button type="button" class="dos-btn dos-btn--sm" onclick={onClose}>
 					[ CLOSE ]
 				</button>
 			</div>
 
 			<div class="dos-body hs-body">
+				{#if highlightBanner}
+					<div
+						class="hs-submitted-banner"
+						class:hs-submitted-banner--top10={highlightBanner.isGlobalTop10}
+					>
+						<div class="hs-submitted-text">
+							<strong class="ega-text-yellow">
+								{#if highlightBanner.isGlobalTop10 && highlightBanner.globalRank !== null}
+									★ GLOBAL TOP 10! [{highlightBanner.playerName}] CLAIMED RANK #{highlightBanner.globalRank}! ★
+								{:else if highlightBanner.globalRank !== null}
+									★ RECORDED! [{highlightBanner.playerName}] PLACED #{highlightBanner.globalRank} ON GLOBAL!
+								{:else if highlightBanner.localRank !== null}
+									★ SAVED! [{highlightBanner.playerName}] PLACED #{highlightBanner.localRank} IN MY BESTS!
+								{:else}
+									★ SCORE RECORDED FOR [{highlightBanner.playerName}]!
+								{/if}
+							</strong>
+							{#if highlightBanner.unlockedHallOfFamer}
+								<span class="hs-medal-unlocked">
+									<MedalIcon id="hall_of_famer" size={18} showTooltip={false} />
+									<span>HALL OF FAMER GOLD MEDAL UNLOCKED!</span>
+								</span>
+							{/if}
+						</div>
+					</div>
+				{/if}
+
 				<!-- Source Tabs + Actions -->
 				<div class="hs-toolbar">
 					<div class="tab-group">
@@ -175,7 +245,7 @@
 					{/each}
 				</div>
 
-				<!-- Sort View & Mode Filter Bar -->
+				<!-- Sort View, Mode & Difficulty Filter Bars -->
 				<div class="hs-filters">
 					<div class="filter-group">
 						<span class="filter-label">SORT:</span>
@@ -240,6 +310,30 @@
 							[ LVL ]
 						</button>
 					</div>
+
+					<div class="filter-group filter-group--diff">
+						<span class="filter-label">DIFF:</span>
+						<button
+							type="button"
+							class="dos-btn filter-btn"
+							class:dos-btn--active={difficultyFilter === 'all'}
+							onclick={() => (difficultyFilter = 'all')}
+						>
+							[ ALL ]
+						</button>
+						{#each DIFFICULTY_LEVELS as diff (diff)}
+							{@const meta = DIFFICULTY_META[diff]}
+							<button
+								type="button"
+								class="dos-btn filter-btn"
+								class:dos-btn--active={difficultyFilter === diff}
+								style={difficultyFilter === diff ? undefined : `color: ${meta.color};`}
+								onclick={() => (difficultyFilter = diff)}
+							>
+								[ {meta.short} ]
+							</button>
+						{/each}
+					</div>
 				</div>
 
 				{#if sourceTab === 'server' && !pwaStore.isOnline}
@@ -254,26 +348,25 @@
 					</div>
 				{/if}
 
-				<!-- Ranked Table -->
+				<!-- Ranked Arcade Table -->
 				<div class="hs-table-wrap">
 					{#if displayedEntries.length === 0}
 						<div class="hs-empty">
 							{#if sourceTab === 'server' && highScoresStore.loadingServer}
 								LOADING GLOBAL LEADERBOARD...
-							{:else if activeEntries.length > 0 && modeFilter !== 'all'}
-								NO {modeFilter === 'full_episode' ? 'FULL EPISODE' : 'LEVEL-BY-LEVEL'} RUNS
-								RECORDED FOR {EPISODE_META[activeEpisode].code} YET.
+							{:else if activeEntries.length > 0 && (modeFilter !== 'all' || difficultyFilter !== 'all')}
+								NO RUNS MATCH THE SELECTED FILTERS FOR {EPISODE_META[activeEpisode].code}.
 							{:else}
-								NO SCORES RECORDED FOR {EPISODE_META[activeEpisode].code} YET. COMPLETE A RUN TO
-								CLAIM #1!
+								NO SCORES RECORDED FOR {EPISODE_META[activeEpisode].code} YET. COMPLETE A RUN AND
+								ENTER YOUR INITIALS TO CLAIM #1!
 							{/if}
 						</div>
 					{:else}
 						<table class="hs-table">
 							<thead>
 								<tr>
-									<th>#</th>
-									<th>PLAYER</th>
+									<th>RANK</th>
+									<th>TAG</th>
 									<th class="num" class:sort-active={sortBy === 'overall'}>RATING</th>
 									<th class="num" class:sort-active={sortBy === 'score'}>SCORE</th>
 									<th class="num" class:sort-active={sortBy === 'time'}>TIME</th>
@@ -288,19 +381,46 @@
 								{#each displayedEntries as entry, idx (entry.id)}
 									{@const diffMeta = DIFFICULTY_META[entry.difficulty] ?? DIFFICULTY_META[2]}
 									{@const rating = getEntryRating(entry)}
-									<tr class:rank-top={idx === 0}>
+									{@const isTop10Row = showGlobalTop10Zone && idx < 10}
+									{@const isCanonicalTop10 =
+										sourceTab === 'server' && canonicalGlobalTop10Ids.has(entry.id)}
+									{@const isHighlighted = Boolean(highlightEntryId && entry.id === highlightEntryId)}
+									{#if showGlobalTop10Zone && idx === 10}
+										<tr class="top10-cutoff-row">
+											<td colspan="10">
+												─── ★ GLOBAL TOP 10 CUTOFF · HALL OF FAMER MEDAL ZONE ABOVE ★ ───
+											</td>
+										</tr>
+									{/if}
+									<tr
+										class:rank-top={idx === 0}
+										class:rank-top10={isTop10Row && idx > 0}
+										class:rank-new={isHighlighted}
+									>
 										<td class="rank-col">
 											{#if idx === 0}
-												<span class="ega-text-yellow">★ 1</span>
+												<span class="ega-text-yellow">★ 01</span>
 											{:else if idx === 1}
-												<span class="ega-text-white">2</span>
+												<span class="ega-text-white">◆ 02</span>
 											{:else if idx === 2}
-												<span class="ega-text-cyan">3</span>
+												<span class="ega-text-cyan">◆ 03</span>
+											{:else if isTop10Row}
+												<span class="top10-rank">
+													{String(idx + 1).padStart(2, '0')}
+												</span>
 											{:else}
-												<span>{idx + 1}</span>
+												<span class="muted-rank">{String(idx + 1).padStart(2, '0')}</span>
 											{/if}
 										</td>
-										<td class="ega-text-white name-col">{entry.playerName}</td>
+										<td class="ega-text-white name-col">
+											<span class="arcade-tag">{entry.playerName}</span>
+											{#if isCanonicalTop10 && !showGlobalTop10Zone}
+												<span class="top10-pip" title="Global Top 10 Overall">★</span>
+											{/if}
+											{#if isHighlighted}
+												<span class="new-badge">NEW!</span>
+											{/if}
+										</td>
 										<td
 											class="num ega-text-green rating-col"
 											title={formatRatingBreakdownTooltip(entry)}
@@ -336,7 +456,7 @@
 				<div class="hs-footer">
 					<span>
 						{sourceTab === 'server'
-							? 'SHARED GLOBAL LEADERBOARD (TOP 25 / EPISODE)'
+							? 'GLOBAL ARCADE BOARD (TOP 25 / EPISODE · TOP 10 EARNS HALL OF FAMER MEDAL)'
 							: 'SAVED ON THIS DEVICE (TOP 25 / EPISODE)'}
 					</span>
 					<span>RATING COMBINES STAGES, POINTS, SPEED &amp; DIFFICULTY · HOVER FOR DETAILS</span>
@@ -360,7 +480,7 @@
 
 	.hs-modal {
 		width: 100%;
-		max-width: 860px;
+		max-width: 880px;
 		max-height: 92vh;
 		display: flex;
 		flex-direction: column;
@@ -371,6 +491,39 @@
 		flex-direction: column;
 		gap: 10px;
 		overflow-y: auto;
+	}
+
+	.hs-submitted-banner {
+		padding: 8px 10px;
+		background-color: #001c10;
+		border: 2px solid var(--ega-lgreen);
+		text-align: center;
+	}
+
+	.hs-submitted-banner--top10 {
+		background: linear-gradient(180deg, #241900 0%, #090600 100%);
+		border-color: var(--ega-yellow);
+	}
+
+	.hs-submitted-text {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 8px 14px;
+		font-size: 12px;
+	}
+
+	.hs-medal-unlocked {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 2px 8px;
+		border: 1px solid var(--ega-yellow);
+		background-color: rgba(0, 0, 0, 0.7);
+		color: var(--ega-lcyan);
+		font-size: 11px;
+		font-weight: 700;
 	}
 
 	.hs-toolbar {
@@ -405,7 +558,7 @@
 		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: center;
-		gap: 8px;
+		gap: 6px 10px;
 		padding: 6px 8px;
 		background-color: var(--ega-black);
 		border: 1px solid var(--ega-dgrey);
@@ -416,6 +569,12 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 5px;
+	}
+
+	.filter-group--diff {
+		flex-basis: 100%;
+		padding-top: 4px;
+		border-top: 1px dashed var(--ega-dgrey);
 	}
 
 	.filter-label {
@@ -445,7 +604,7 @@
 		padding: 8px;
 		overflow-x: auto;
 		min-height: 180px;
-		max-height: 52vh;
+		max-height: 50vh;
 		overflow-y: auto;
 	}
 
@@ -495,10 +654,41 @@
 
 	.rank-col {
 		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.top10-rank {
+		color: var(--ega-yellow);
+	}
+
+	.muted-rank {
+		color: var(--ega-lgrey);
 	}
 
 	.name-col {
 		font-weight: 700;
+	}
+
+	.arcade-tag {
+		letter-spacing: 0.12em;
+	}
+
+	.top10-pip {
+		color: var(--ega-yellow);
+		margin-left: 4px;
+		font-size: 11px;
+	}
+
+	.new-badge {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 0 4px;
+		background-color: var(--ega-yellow);
+		color: var(--ega-black);
+		font-size: 9px;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		vertical-align: middle;
 	}
 
 	.muted-col {
@@ -510,6 +700,29 @@
 		background-color: #1c1600;
 	}
 
+	.rank-top10 td {
+		background-color: rgba(255, 255, 85, 0.035);
+	}
+
+	.rank-new td {
+		background-color: #002a30 !important;
+		border-top: 1px solid var(--ega-yellow);
+		border-bottom: 1px solid var(--ega-yellow);
+		animation: newRowFlash 1.2s steps(2, end) 4;
+	}
+
+	.top10-cutoff-row td {
+		text-align: center;
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		color: var(--ega-yellow);
+		background-color: #120d00;
+		border-top: 1px solid var(--ega-yellow);
+		border-bottom: 1px solid var(--ega-yellow);
+		padding: 4px 6px;
+	}
+
 	.hs-footer {
 		display: flex;
 		flex-wrap: wrap;
@@ -517,6 +730,18 @@
 		gap: 8px;
 		font-size: 10px;
 		color: var(--ega-lgrey);
+	}
+
+	@keyframes newRowFlash {
+		0% {
+			background-color: #292200;
+		}
+		50% {
+			background-color: #002a30;
+		}
+		100% {
+			background-color: #292200;
+		}
 	}
 
 	@media (max-width: 640px) {

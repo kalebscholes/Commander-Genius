@@ -80,6 +80,26 @@ class RaceSfxEngine {
 		this.tone(880, 0.06, 0.06, 0.05);
 		this.tone(1174.66, 0.14, 0.12, 0.055);
 	}
+
+	playArcadeTick() {
+		this.tone(740, 0.03, 0, 0.03);
+	}
+
+	playArcadeConfirm() {
+		this.tone(523.25, 0.05, 0, 0.045);
+		this.tone(659.25, 0.05, 0.055, 0.045);
+		this.tone(783.99, 0.06, 0.11, 0.05);
+		this.tone(1046.5, 0.14, 0.17, 0.055);
+	}
+
+	playGlobalTop10Fanfare() {
+		this.tone(523.25, 0.07, 0, 0.05);
+		this.tone(659.25, 0.07, 0.07, 0.05);
+		this.tone(783.99, 0.07, 0.14, 0.05);
+		this.tone(1046.5, 0.09, 0.21, 0.055);
+		this.tone(783.99, 0.06, 0.31, 0.045);
+		this.tone(1046.5, 0.24, 0.38, 0.06);
+	}
 }
 
 export const raceSfx = new RaceSfxEngine();

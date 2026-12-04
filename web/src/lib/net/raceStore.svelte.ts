@@ -20,7 +20,11 @@ import {
 } from '../wasm/keenBridge';
 import { assetVault } from '../assets/assetVault.svelte';
 import { pwaStore } from '../pwa/pwaStore.svelte';
-import { highScoresStore } from '../scores/highScores.svelte';
+import {
+	highScoresStore,
+	saveArcadeTag,
+	type RecordScoreInput
+} from '../scores/highScores.svelte';
 import { achievementsStore } from '../achievements/achievementsStore.svelte';
 import { getAchievementTargets, type AchievementId } from '../achievements/catalog';
 import {
@@ -111,6 +115,37 @@ export interface GhostOverlayMarker {
 	levelId: number;
 }
 
+export interface PendingArcadeScore {
+	episode: VorticonEpisode;
+	score: number;
+	timeMs: number | null;
+	stagesCleared: number;
+	difficulty: GameDifficulty;
+	raceMode: RaceMode;
+	status: 'finished' | 'gameover';
+	roomId?: string;
+	loadedSaveThisRun: boolean;
+	canSubmitGlobal: boolean;
+	projectedGlobalRank: number | null;
+	projectedLocalRank: number | null;
+	qualifiesGlobal: boolean;
+	qualifiesGlobalTop10: boolean;
+	qualifiesLocal: boolean;
+	rating: number;
+}
+
+export interface CompletedArcadeSubmission {
+	seq: number;
+	entryId: string;
+	episode: VorticonEpisode;
+	sourceTab: 'server' | 'local';
+	playerName: string;
+	globalRank: number | null;
+	localRank: number | null;
+	isGlobalTop10: boolean;
+	unlockedHallOfFamer: boolean;
+}
+
 export class RaceStore {
 	roomId = $state('');
 	practiceMode = $state(false);
@@ -171,6 +206,9 @@ export class RaceStore {
 	browserOS = $state<BrowserOS>('windows');
 	controlMode = $state<StoredControlMode>('classic');
 	activeBindings = $state<ActiveKeybindings>(getPresetBindings('classic'));
+	pendingArcadeScore = $state<PendingArcadeScore | null>(null);
+	submittingArcadeScore = $state(false);
+	lastArcadeSubmission = $state<CompletedArcadeSubmission | null>(null);
 
 	readonly assetsLoaded = $derived(assetVault.assetsLoaded);
 	readonly assetsInitialized = $derived(assetVault.initialized);
@@ -520,6 +558,8 @@ export class RaceStore {
 	private prevTeleInGameplay = false;
 	private prevTeleLives = 3;
 	private prevTeleItemsMask = 0;
+	private runScorePrompted = false;
+	private arcadeSubmissionSeq = 0;
 
 	constructor() {
 		this.initBrowserControls();
@@ -531,6 +571,9 @@ export class RaceStore {
 		this.prevTeleInGameplay = false;
 		this.prevTeleLives = 3;
 		this.prevTeleItemsMask = 0;
+		this.runScorePrompted = false;
+		this.pendingArcadeScore = null;
+		this.submittingArcadeScore = false;
 		if (opts.resetSequence) {
 			this.clearedStageSequence = [];
 			this.uniqueClearedStages.clear();
@@ -550,11 +593,13 @@ export class RaceStore {
 	}
 
 	private triggerLocalAchievement(achievementId: AchievementId) {
+		const allowAfterGameOver =
+			achievementId === 'hall_of_famer' && this.selfPlayer?.dnfReason === 'gameover';
 		if (
 			!this.practiceMode &&
 			this.connected &&
 			this.status !== 'lobby' &&
-			!this.selfDroppedOut &&
+			(!this.selfDroppedOut || allowAfterGameOver) &&
 			!this.isLateArrivalPending
 		) {
 			// Server validates, increments repeatable match count, and broadcasts `achievement_unlocked` to all peers (including self).
@@ -575,6 +620,112 @@ export class RaceStore {
 					res.sessionCount
 				)
 			);
+		}
+	}
+
+	private async maybePromptArcadeScore(candidate: Omit<RecordScoreInput, 'playerName'>) {
+		if (this.runScorePrompted) return;
+		if (!Number.isFinite(candidate.score) || candidate.score <= 0) return;
+
+		this.runScorePrompted = true;
+		const loadedSaveThisRun = this.loadedSaveThisRun;
+		const wantsGlobal = pwaStore.isOnline && !loadedSaveThisRun;
+
+		let canSubmitGlobal = wantsGlobal;
+		if (wantsGlobal) {
+			const ok = await highScoresStore.refreshServerScores(candidate.episode, { timeoutMs: 2500 });
+			canSubmitGlobal = ok && !highScoresStore.serverError;
+		}
+
+		// Bail if a new run already started while fetching server scores
+		if (!this.runScorePrompted) return;
+
+		const qual = highScoresStore.evaluateQualification(candidate, canSubmitGlobal);
+		if (!qual.qualifiesAny) return;
+
+		this.pendingArcadeScore = {
+			...candidate,
+			loadedSaveThisRun,
+			canSubmitGlobal,
+			projectedGlobalRank: qual.projectedGlobalRank,
+			projectedLocalRank: qual.projectedLocalRank,
+			qualifiesGlobal: qual.qualifiesGlobal,
+			qualifiesGlobalTop10: qual.qualifiesGlobalTop10,
+			qualifiesLocal: qual.qualifiesLocal,
+			rating: qual.rating
+		};
+		this.lastCanvas?.blur();
+	}
+
+	async submitPendingArcadeScore(rawTag: string): Promise<CompletedArcadeSubmission | null> {
+		const pending = this.pendingArcadeScore;
+		if (!pending || this.submittingArcadeScore) return null;
+
+		this.submittingArcadeScore = true;
+		try {
+			const tag = saveArcadeTag(rawTag);
+			const input: RecordScoreInput = {
+				episode: pending.episode,
+				playerName: tag,
+				score: pending.score,
+				timeMs: pending.timeMs,
+				stagesCleared: pending.stagesCleared,
+				difficulty: pending.difficulty,
+				raceMode: pending.raceMode,
+				status: pending.status,
+				roomId: pending.roomId
+			};
+
+			const localRes = highScoresStore.recordLocalScore(input);
+
+			let serverRes: Awaited<ReturnType<typeof highScoresStore.submitToServer>> = null;
+			if (pending.canSubmitGlobal && pwaStore.isOnline) {
+				serverRes = await highScoresStore.submitToServer(input);
+			}
+
+			let unlockedHallOfFamer = false;
+			const globalRank = serverRes?.rank ?? null;
+			if (globalRank !== null) {
+				const nextRank = achievementsStore.getNextRank('hall_of_famer');
+				const targetGlobalRank =
+					getAchievementTargets('hall_of_famer', nextRank).maxGlobalRank ?? 10;
+				if (globalRank <= targetGlobalRank) {
+					unlockedHallOfFamer = true;
+					this.triggerLocalAchievement('hall_of_famer');
+				}
+			}
+
+			if (serverRes?.isGlobalTop10) {
+				raceSfx.playGlobalTop10Fanfare();
+			} else {
+				raceSfx.playArcadeConfirm();
+			}
+
+			const placedGlobal = serverRes !== null && serverRes.rank !== null;
+			const submission: CompletedArcadeSubmission = {
+				seq: ++this.arcadeSubmissionSeq,
+				entryId: placedGlobal && serverRes ? serverRes.entry.id : (localRes?.entry.id ?? ''),
+				episode: pending.episode,
+				sourceTab: placedGlobal ? 'server' : 'local',
+				playerName: tag,
+				globalRank,
+				localRank: localRes?.localRank ?? null,
+				isGlobalTop10: Boolean(serverRes?.isGlobalTop10),
+				unlockedHallOfFamer
+			};
+			this.pendingArcadeScore = null;
+			this.lastArcadeSubmission = submission;
+			return submission;
+		} finally {
+			this.submittingArcadeScore = false;
+		}
+	}
+
+	skipPendingArcadeScore() {
+		this.pendingArcadeScore = null;
+		this.submittingArcadeScore = false;
+		if (this.inGameplay) {
+			this.focusGameCanvas();
 		}
 	}
 
@@ -2257,6 +2408,22 @@ export class RaceStore {
 					msg.finishedMs !== null
 				) {
 					raceSfx.playRaceFinish();
+					if (msg.score > 0 && !this.isLateArrivalPending) {
+						const stagesCleared = Math.max(
+							Object.keys(msg.levelSplits).length,
+							countCompletedLevels(msg.completedMask)
+						);
+						void this.maybePromptArcadeScore({
+							episode: this.episode,
+							score: msg.score,
+							timeMs: msg.finishedMs,
+							stagesCleared,
+							difficulty: this.difficulty,
+							raceMode: this.raceMode,
+							status: 'finished',
+							roomId: this.roomId || undefined
+						});
+					}
 				}
 
 				if (!this.practiceMode && this.status !== 'lobby' && updatedPlayer) {
@@ -2320,10 +2487,12 @@ export class RaceStore {
 			return;
 		}
 		if (this.practiceMode) {
-			if (this.raceStartAt === null || this.status === 'lobby') {
+			if (this.raceStartAt === null || this.status === 'lobby' || this.runScorePrompted) {
 				this.serverClockOffsetMs = 0;
 				this.raceStartAt = Date.now();
 				this.resetPauseClock();
+				this.runScorePrompted = false;
+				this.pendingArcadeScore = null;
 				this.status = 'racing';
 			}
 			return;
@@ -2686,6 +2855,15 @@ export class RaceStore {
 					}
 				}
 			}
+			if (
+				this.practiceMode &&
+				!this.prevTeleInGameplay &&
+				snap.inGameplay &&
+				this.runScorePrompted
+			) {
+				this.runScorePrompted = false;
+				this.pendingArcadeScore = null;
+			}
 			this.prevTeleInGameplay = snap.inGameplay;
 			this.prevTeleLives = snap.lives;
 			this.prevTeleItemsMask = snap.itemsMask;
@@ -2697,23 +2875,39 @@ export class RaceStore {
 						? (snap.episode as VorticonEpisode)
 						: this.episode;
 
-				if (!this.practiceMode && !this.selfDroppedOut && snap.lastCompletedLevel === 0 && snap.score > 0) {
+				const dnfDisqualified =
+					!this.practiceMode &&
+					this.selfDroppedOut &&
+					this.selfPlayer?.dnfReason !== 'gameover';
+				const raceEligible =
+					this.practiceMode || (!dnfDisqualified && !this.isLateArrivalPending);
+
+				if (raceEligible && snap.lastCompletedLevel === 0 && snap.score > 0) {
 					const isGameOver = (snap.itemsMask & (1 << 5)) !== 0;
-					const recordInput = {
+					const timeMs =
+						!this.practiceMode &&
+						!isGameOver &&
+						this.selfPlayer?.finishedMs !== null &&
+						this.selfPlayer?.finishedMs !== undefined
+							? this.selfPlayer.finishedMs
+							: this.raceStartAt !== null
+								? this.elapsedRaceMs
+								: null;
+					const stagesCleared = Math.max(
+						countCompletedLevels(snap.completedMask),
+						this.uniqueClearedStages.size,
+						Object.keys(this.selfPlayer?.levelSplits ?? {}).length
+					);
+					void this.maybePromptArcadeScore({
 						episode: ep,
-						playerName: this.localName,
 						score: snap.score,
-						timeMs: this.raceStartAt !== null ? this.elapsedRaceMs : null,
-						stagesCleared: countCompletedLevels(snap.completedMask),
+						timeMs,
+						stagesCleared,
 						difficulty: this.difficulty,
-						raceMode: this.raceMode,
-						status: (isGameOver ? 'gameover' : 'finished') as 'finished' | 'gameover',
-						roomId: this.roomId || undefined
-					};
-					highScoresStore.recordLocalScore(recordInput);
-					if (!this.connected) {
-						void highScoresStore.submitToServer(recordInput);
-					}
+						raceMode: this.practiceMode ? 'full_episode' : this.raceMode,
+						status: isGameOver ? 'gameover' : 'finished',
+						roomId: !this.practiceMode && this.roomId ? this.roomId : undefined
+					});
 				}
 			}
 

@@ -2,11 +2,12 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { RaceStore } from '#lib/net/raceStore.svelte';
+	import { RaceStore, type CompletedArcadeSubmission } from '#lib/net/raceStore.svelte';
 	import type { VorticonEpisode } from '#lib/net/protocol';
 	import AssetDropzone from '#lib/components/AssetDropzone.svelte';
 	import ConfigModal from '#lib/components/ConfigModal.svelte';
 	import HighScoresModal from '#lib/components/HighScoresModal.svelte';
+	import ArcadeInitialsModal from '#lib/components/ArcadeInitialsModal.svelte';
 	import AchievementsModal from '#lib/components/AchievementsModal.svelte';
 	import LeavePracticeModal from '#lib/components/LeavePracticeModal.svelte';
 	import GameCanvas from '#lib/components/GameCanvas.svelte';
@@ -29,10 +30,26 @@
 	const store = new RaceStore();
 	let configOpen = $state(false);
 	let highScoresOpen = $state(false);
+	let arcadeHighlight = $state<CompletedArcadeSubmission | null>(null);
 	let achievementsOpen = $state(false);
 	let leaveModalOpen = $state(false);
 	let allowLeaveNavigation = $state(false);
 	let pendingNavTarget = $state<PendingNavTarget>(null);
+
+	function handleArcadeScoreSubmitted(result: CompletedArcadeSubmission) {
+		arcadeHighlight = result;
+		highScoresOpen = true;
+	}
+
+	function openManualLeaderboard() {
+		arcadeHighlight = null;
+		highScoresOpen = true;
+	}
+
+	function closeLeaderboard() {
+		highScoresOpen = false;
+		arcadeHighlight = null;
+	}
 
 	function openLeaveModal(target: PendingNavTarget = null) {
 		if (!store.isActiveGame) return;
@@ -154,10 +171,23 @@
 	selectedEpisode={store.episode}
 />
 
+<ArcadeInitialsModal {store} onSubmitted={handleArcadeScoreSubmitted} />
+
 <HighScoresModal
 	open={highScoresOpen}
-	onClose={() => (highScoresOpen = false)}
-	initialEpisode={store.episode}
+	onClose={closeLeaderboard}
+	initialEpisode={arcadeHighlight?.episode ?? store.episode}
+	initialSourceTab={arcadeHighlight?.sourceTab}
+	highlightEntryId={arcadeHighlight?.entryId ?? null}
+	highlightBanner={arcadeHighlight
+		? {
+				playerName: arcadeHighlight.playerName,
+				globalRank: arcadeHighlight.globalRank,
+				localRank: arcadeHighlight.localRank,
+				isGlobalTop10: arcadeHighlight.isGlobalTop10,
+				unlockedHallOfFamer: arcadeHighlight.unlockedHallOfFamer
+			}
+		: null}
 />
 
 <AchievementsModal open={achievementsOpen} onClose={() => (achievementsOpen = false)} {store} />
@@ -194,7 +224,7 @@
 				>
 					[ MEDALS ({achievementsStore.unlockedCount}/{achievementsStore.totalCount}) ]
 				</button>
-				<button type="button" class="dos-btn dos-btn--sm" onclick={() => (highScoresOpen = true)}>
+				<button type="button" class="dos-btn dos-btn--sm" onclick={openManualLeaderboard}>
 					[ LEADERBOARD ]
 				</button>
 				<button type="button" class="dos-btn dos-btn--sm" onclick={() => (configOpen = true)}>

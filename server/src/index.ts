@@ -28,7 +28,7 @@ function parseRoomId(pathname: string): string | null {
 function getOrCreateRoom(roomId: string): RaceRoom {
   let room = rooms.get(roomId);
   if (!room) {
-    room = new RaceRoom(roomId, highScores);
+    room = new RaceRoom(roomId);
     rooms.set(roomId, room);
   }
   return room;
@@ -159,6 +159,11 @@ const server = http.createServer((req, res) => {
           if (!result) {
             sendJson(res, 400, { error: "INVALID_HIGH_SCORE_ENTRY" });
             return;
+          }
+          if (result.rank !== null) {
+            for (const room of rooms.values()) {
+              room.broadcastHighScores(result.entry.episode, result.entries);
+            }
           }
           sendJson(res, 201, result);
         })
